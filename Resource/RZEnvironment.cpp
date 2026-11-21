@@ -72,8 +72,8 @@ void RZEnvironment::ReadWorld(const CMChunk& chunk)
         primitive.vertexFormat = Word(chunk, offset + 36);
         primitive.vertexOffset = Word(chunk, offset + 40);
         primitive.indexOffset = Word(chunk, offset + 44);
-        primitive.indexBuffer = Short(chunk, offset + 56);
-        primitive.vertexBuffer = Short(chunk, offset + 58);
+        primitive.vertexBuffer = Word(chunk, offset + 56);
+        primitive.indexBuffer = Word(chunk, offset + 60);
         Validate(primitive);
         parts[0].primitives.push_back(primitive);
         const auto& material = materials[primitive.material];
@@ -119,8 +119,8 @@ void RZEnvironment::ReadObjects(const CMChunk& chunk)
             primitive.vertexOffset = Word(chunk, offset + 12);
             primitive.indexOffset = Word(chunk, offset + 16);
             primitive.material = Word(chunk, offset + 20);
-            primitive.indexBuffer = Short(chunk, offset + 28);
-            primitive.vertexBuffer = Short(chunk, offset + 30);
+            primitive.vertexBuffer = Word(chunk, offset + 28);
+            primitive.indexBuffer = Word(chunk, offset + 32);
             Validate(primitive);
             part.primitives.push_back(primitive);
         }

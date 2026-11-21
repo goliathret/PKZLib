@@ -90,7 +90,8 @@ namespace
             Put32(world, offset + 32, 0x0C000003);
             Put32(world, offset + 36, 0x42);
             Put32(world, offset + 44, uint32_t(i * 3));
-            Put32(world, offset + 56, 0x00010001);
+            Put32(world, offset + 56, 1);
+            Put32(world, offset + 60, 1);
         }
         render.AddChild(std::move(world));
         auto objects = CMChunk::Leaf(RenderOctree_Obj, 13, std::vector<uint8_t>(104));
@@ -98,7 +99,8 @@ namespace
         Put32(objects, 60, 3);
         Put32(objects, 64, 0x00030C08);
         Put32(objects, 68, 0x42);
-        Put32(objects, 88, 0x00010001);
+        Put32(objects, 88, 1);
+        Put32(objects, 92, 1);
         render.AddChild(std::move(objects));
         auto vertices = CMChunk::Container(GenSub_VertexBufferArray, 1);
         vertices.AddChild(CMChunk::Leaf(GenSub_VertexList, 2, std::vector<uint8_t>(36)));
@@ -151,10 +153,10 @@ namespace
         Check(Rejects([&] { RZEnvironment::Load(package, Header(package)); }),
               "Truncated world table accepted");
         primitives->data.push_back(0);
-        Put32(*primitives, 56, 0x00090001);
+        Put32(*primitives, 60, 9);
         Check(Rejects([&] { RZEnvironment::Load(package, Header(package)); }),
               "Missing buffer bank accepted");
-        Put32(*primitives, 56, 0x00010001);
+        Put32(*primitives, 60, 1);
         render->FindChild(RenderOctree_Obj)->data.pop_back();
         Check(Rejects([&] { RZEnvironment::Load(package, Header(package)); }),
               "Truncated object mesh accepted");

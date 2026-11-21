@@ -13,8 +13,8 @@ public:
         uint32_t vertexFormat = 0;
         uint32_t vertexOffset = 0;
         uint32_t indexOffset = 0;
-        uint16_t vertexBuffer = 0;
-        uint16_t indexBuffer = 0;
+        uint32_t vertexBuffer = 0;
+        uint32_t indexBuffer = 0;
     };
 
     struct Part

@@ -57,7 +57,7 @@ class FieldDumpTests(unittest.TestCase):
             ">6f12I",
             1.0, 2.0, 3.0, 0.5, 0.75, 1.0,
             181, 19, (24 << 24) | 12, 0x233, 0xAA60, 89523,
-            1, 0xAABBCCDD, 3, 0, 0xAABBCCDD, 0xAABBCCDD,
+            1, 0xAABBCCDD, 3, 1, 0xAABBCCDD, 0xAABBCCDD,
         )
         path = tempfile.NamedTemporaryFile(delete=False)
         path.write(container(1, 1, [leaf(0xCC, 7, record)]))
@@ -77,7 +77,8 @@ class FieldDumpTests(unittest.TestCase):
                 self.assertEqual(fields["materialIndex"]["value"], 181)
                 self.assertEqual(fields["vertexStride"]["value"], 24)
                 self.assertEqual(fields["vertexCount"]["value"], 12)
-                self.assertEqual(fields["materialIndex2"]["value"], 3)
+                self.assertEqual(fields["vertexBufferIndex"]["value"], 3)
+                self.assertEqual(fields["indexBufferIndex"]["value"], 1)
                 self.assertEqual(fields["vertexFormat"]["display"], "0x233")
                 self.assertTrue(fields["vertexFormat"]["label"].startswith("XYZ | NORMAL | DIFFUSE"))
                 self.assertEqual(F.item_errors(decoded), [])

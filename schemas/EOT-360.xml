@@ -792,8 +792,8 @@
       <field offset="44" name="startIndex" type="u32"/>
       <field offset="48" name="flags" type="u32"/>
       <field offset="52" name="unk52" type="u32"/>
-      <field offset="56" name="materialIndex2" type="u32"/>
-      <field offset="60" name="unk60" type="u32"/>
+      <field offset="56" name="vertexBufferIndex" type="u32"/>
+      <field offset="60" name="indexBufferIndex" type="u32"/>
       <field offset="64" name="pad64" type="u32[2]"/>
     </struct>
     <struct name="OctreeObjLod" size="16">
@@ -813,8 +813,8 @@
       <field offset="16" name="startIndex" type="u32"/>
       <field offset="20" name="materialIndex" type="u32"/>
       <field offset="24" name="unk24" type="u32"/>
-      <field offset="28" name="unk28" type="u32"/>
-      <field offset="32" name="materialIndex2" type="u32"/>
+      <field offset="28" name="vertexBufferIndex" type="u32"/>
+      <field offset="32" name="indexBufferIndex" type="u32"/>
       <field offset="36" name="pad36" type="u32[2]"/>
     </struct>
     <struct name="OctreeObj">
