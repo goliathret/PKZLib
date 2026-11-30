@@ -42,4 +42,9 @@ public:
     std::vector<CMTransforms> Sample(const RZHierarchy& skeleton, float time) const;
     // a track get the identity delta (no translation, no rotation, unit scale).
     std::vector<CMTransforms> SampleDelta(const RZHierarchy& skeleton, float time) const;
+    void AppendKeyframes(const CMChunk& buffer, bool littleEndian, float byteRange);
+    static float ByteRange(const CMChunkResourceHeader& header, bool littleEndian)
+    {
+        return header.version == 3 && littleEndian ? .25f : .05f;
+    }
 };

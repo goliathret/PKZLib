@@ -136,8 +136,9 @@ void ReadChannel(Reader& reader, std::vector<RZHAnim::Segment>& keys, uint16_t f
 }
 void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
 {
-    if (chunk.version != 5)
-        throw std::runtime_error("Only v5 animation tracks are supported.");
+    // v5: clip keyframe buffers. v3: cutscene keyframe slices (same frame layout; frames may carry morph weights).
+    if (chunk.version != 5 && chunk.version != 3)
+        throw std::runtime_error("Only v3 and v5 animation tracks are supported.");
     Reader r(chunk.data, little);
     while (r.at < r.data.size())
     {
@@ -336,4 +337,15 @@ std::vector<CMTransforms> RZHAnim::SampleDelta(const RZHierarchy& skeleton, floa
             transform.scale = SampleChannel(track.scale, time, transform.scale, false);
         }
     return pose;
+}
+
+void RZHAnim::AppendKeyframes(const CMChunk& buffer, bool littleEndian, float byteRange)
+{
+    if (buffer.GetMaskedID() != HAnim_Resource)
+        throw std::runtime_error("Not an animation keyframe buffer.");
+    Decode(*this, buffer, littleEndian, byteRange);
+    for (auto& track : tracks)
+        for (auto* channel : {&track.translation, &track.rotation, &track.scale})
+            std::stable_sort(channel->begin(), channel->end(),
+                             [](const Segment& a, const Segment& b) { return a.start < b.start; });
 }
