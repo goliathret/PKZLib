@@ -40,4 +40,6 @@ public:
     bool IsAdditive() const { return (info.flags & 1) != 0; }
     std::vector<int> Map(const RZHierarchy& skeleton) const;
     std::vector<CMTransforms> Sample(const RZHierarchy& skeleton, float time) const;
+    // a track get the identity delta (no translation, no rotation, unit scale).
+    std::vector<CMTransforms> SampleDelta(const RZHierarchy& skeleton, float time) const;
 };

@@ -318,3 +318,22 @@ std::vector<CMTransforms> RZHAnim::Sample(const RZHierarchy& skeleton, float tim
         }
     return pose;
 }
+
+std::vector<CMTransforms> RZHAnim::SampleDelta(const RZHierarchy& skeleton, float time) const
+{
+    if (!std::isfinite(time))
+        throw std::runtime_error("Invalid animation sample time.");
+    time = std::clamp(time, 0.f, info.duration);
+    auto map = Map(skeleton);
+    std::vector<CMTransforms> pose(skeleton.bones.size());
+    for (size_t i = 0; i < tracks.size(); ++i)
+        if (map[i] >= 0)
+        {
+            const auto& track = tracks[i];
+            auto& transform = pose[size_t(map[i])];
+            transform.translation = SampleChannel(track.translation, time, transform.translation, false);
+            transform.rotation = SampleChannel(track.rotation, time, transform.rotation, true);
+            transform.scale = SampleChannel(track.scale, time, transform.scale, false);
+        }
+    return pose;
+}
