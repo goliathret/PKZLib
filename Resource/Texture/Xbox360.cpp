@@ -214,7 +214,9 @@ void RZTexture::ReplaceLevels(const std::vector<BUDds::Level>& levels)
 {
     RZTexture candidate = *this;
     candidate.SetLevels(levels);
-    if (candidate.gpuData.size() > gpuData.size() || !candidate.desc.SameLowHeader(desc))
+    Descriptor layout = desc;
+    layout.UpdateLowHeader();
+    if (candidate.gpuData.size() > gpuData.size() || !candidate.desc.SameLowHeader(layout))
         throw std::runtime_error("RZTexture: replacement changes the original layout");
     candidate.gpuData.resize(gpuData.size(), 0);
     gpuData = std::move(candidate.gpuData);

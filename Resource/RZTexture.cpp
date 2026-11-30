@@ -4,10 +4,12 @@ RZTexture::Descriptor RZTexture::Descriptor::Parse(const CMChunk& data)
 {
     if (data.GetMaskedID() != Texture_Data || data.data.size() < 8)
         throw std::runtime_error("RZTexture: not a Texture_Data chunk");
-    if (data.isLittleEndian && data.data.size() >= kPCHeaderSize + 4 &&
-        BUDds::ReadU32LE(data.data.data() + kPCHeaderSize) == BUDds::FourCC('D', 'D', 'S', ' '))
-        return ParsePC(data);
-    return ParseXbox(data);
+    if (data.data.size() < kPCHeaderSize + 4 ||
+        BUDds::ReadU32LE(data.data.data() + kPCHeaderSize) != BUDds::FourCC('D', 'D', 'S', ' '))
+        return ParseXbox(data);
+    if (!data.isLittleEndian)
+        throw std::runtime_error("RZTexture: PC DDS texture data in a big-endian package; port it as an Xbox 360 texture");
+    return ParsePC(data);
 }
 
 void RZTexture::Descriptor::Write(CMChunk& data) const
@@ -89,11 +91,10 @@ void RZTexture::Store(PKPackage& pkg) const
     }
     else
     {
-        if (data->version != kTextureDataVersion)
-            throw std::runtime_error("RZTexture: unsupported Xbox texture data version");
-        Descriptor stored = desc;
-        stored.UpdateLowHeader();
-        stored.Write(payload);
+        desc.Write(payload);
+        if (payload.data.size() > data->data.size() ||
+            !std::equal(payload.data.begin(), payload.data.end(), data->data.begin()))
+            throw std::runtime_error("RZTexture: the texture descriptor of " + name + " changed");
         payload.AppendBytes(gpuData.data(), gpuData.size());
     }
     if (payload.data.size() != data->data.size())
