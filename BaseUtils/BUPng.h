@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-// PNG <-> RGBA8, on stb (BUPng.cpp).
+// PNG / BMP <-> RGBA8, on stb (BUPng.cpp).
 namespace BUPng
 {
     struct Image
@@ -13,6 +13,7 @@ namespace BUPng
     };
 
     std::vector<uint8_t> EncodeRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height);
+    std::vector<uint8_t> EncodeBmpRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height);
 
     Image Decode(const uint8_t* bytes, size_t size);
 

@@ -9,6 +9,7 @@
 #include <string>
 
 #define STBI_ONLY_PNG
+#define STBI_ONLY_BMP
 #define STBI_NO_STDIO
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -19,18 +20,37 @@
 
 namespace BUPng
 {
+    namespace
+    {
+        void Append(void* context, void* data, int size)
+        {
+            auto* bytes = static_cast<const uint8_t*>(data);
+            auto* out = static_cast<std::vector<uint8_t>*>(context);
+            out->insert(out->end(), bytes, bytes + size);
+        }
+
+        void CheckSize(uint32_t width, uint32_t height)
+        {
+            if (!width || !height || width > INT_MAX / 4 || height > INT_MAX / 4 / width)
+                throw std::runtime_error("BUPng: invalid image size");
+        }
+    }
+
     std::vector<uint8_t> EncodeRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height)
     {
-        if (width > INT_MAX / 4 || height > INT_MAX)
-            throw std::runtime_error("BUPng: image too large");
+        CheckSize(width, height);
         std::vector<uint8_t> out;
-        auto append = [](void* context, void* data, int size) {
-            auto* bytes = static_cast<const uint8_t*>(data);
-            static_cast<std::vector<uint8_t>*>(context)->insert(static_cast<std::vector<uint8_t>*>(context)->end(),
-                                                                 bytes, bytes + size);
-        };
-        if (!stbi_write_png_to_func(append, &out, int(width), int(height), 4, rgba, int(width) * 4))
+        if (!stbi_write_png_to_func(Append, &out, int(width), int(height), 4, rgba, int(width) * 4))
             throw std::runtime_error("BUPng: PNG encoding failed");
+        return out;
+    }
+
+    std::vector<uint8_t> EncodeBmpRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height)
+    {
+        CheckSize(width, height);
+        std::vector<uint8_t> out;
+        if (!stbi_write_bmp_to_func(Append, &out, int(width), int(height), 4, rgba))
+            throw std::runtime_error("BUPng: BMP encoding failed");
         return out;
     }
 
