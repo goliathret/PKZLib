@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../BaseUtils/BUAABB.h"
+#include "../BaseUtils/BUCRC.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/CMChunk.h"
 #include "../Package/PKPackage.h"
@@ -68,8 +69,8 @@ public:
             if (!geometry.materials.empty() && descriptor.material >= geometry.materials.size())
                 throw std::runtime_error("RZGeometry: mesh material index is out of range");
             Mesh mesh = DecodeMesh(*lod.vertices, *lod.indices, descriptor, geometry.materials);
-            if (mesh.positions.empty() || mesh.indices.empty())
-                throw std::runtime_error("RZGeometry: a mesh has no valid triangles or its buffers are truncated");
+            if (mesh.positions.empty())
+                throw std::runtime_error("RZGeometry: a mesh has no valid vertices or its buffers are truncated");
             geometry.meshes.push_back(std::move(mesh));
         }
         if (geometry.meshes.empty())
@@ -122,6 +123,73 @@ public:
         return materials;
     }
 
+    // One mesh index range as it was before HideMaterial collapsed it.
+    struct IndexRange
+    {
+        uint32_t lodIndex = 0;
+        uint32_t firstIndex = 0;
+        std::vector<uint8_t> original;
+    };
+
+    struct HiddenMaterial
+    {
+        uint32_t material = 0;
+        uint32_t postLoadCRC = 0;
+        std::vector<IndexRange> ranges;
+    };
+
+    static HiddenMaterial HideMaterial(PKPackage& pkg, const CMChunkResourceHeader& header, uint32_t material)
+    {
+        EditTarget target = FindEditTarget(pkg, header);
+        const std::vector<MeshSlot> slots = MaterialMeshes(target, material);
+        if (slots.empty())
+            throw std::runtime_error("RZGeometry: no mesh of " + header.GetName() + " uses material " +
+                                     std::to_string(material));
+        HiddenMaterial hidden;
+        hidden.material = material;
+        hidden.postLoadCRC = CMChunkResourceHeader(*target.libraryHeader).GetPostLoadDataCRC();
+        for (const MeshSlot& slot : slots)
+        {
+            const auto [begin, end] = IndexBytes(*slot.indices, slot.descriptor);
+            hidden.ranges.push_back({slot.lodIndex, slot.descriptor.indexOffset,
+                                     std::vector<uint8_t>(slot.indices->data.begin() + std::ptrdiff_t(begin),
+                                                          slot.indices->data.begin() + std::ptrdiff_t(end))});
+            std::fill(slot.indices->data.begin() + std::ptrdiff_t(begin),
+                      slot.indices->data.begin() + std::ptrdiff_t(end), uint8_t(0));
+        }
+        if (HasPostLoadCRC(target))
+        {
+            uint32_t crc = 0;
+            for (const CMChunk* indices : target.indexLists)
+                crc = BUCRC().GenerateRaw(indices->data.data(), indices->data.size()) ^ (crc << 1 | crc >> 31);
+            SetPostLoadCRC(target, crc == hidden.postLoadCRC ? crc ^ 1 : crc);
+        }
+        return hidden;
+    }
+
+    // Puts back the index ranges and post-load CRC that HideMaterial replaced.
+    static void UnhideMaterial(PKPackage& pkg, const CMChunkResourceHeader& header, const HiddenMaterial& hidden)
+    {
+        EditTarget target = FindEditTarget(pkg, header);
+        const std::vector<MeshSlot> slots = MaterialMeshes(target, hidden.material);
+        if (slots.size() != hidden.ranges.size())
+            throw std::runtime_error("RZGeometry: the meshes of " + header.GetName() + " changed since they were hidden");
+        for (size_t i = 0; i < slots.size(); ++i)
+        {
+            const MeshSlot& slot = slots[i];
+            const IndexRange& range = hidden.ranges[i];
+            const auto [begin, end] = IndexBytes(*slot.indices, slot.descriptor);
+            if (range.lodIndex != slot.lodIndex || range.firstIndex != slot.descriptor.indexOffset ||
+                range.original.size() != end - begin)
+                throw std::runtime_error("RZGeometry: the meshes of " + header.GetName() + " changed since they were hidden");
+        }
+        for (size_t i = 0; i < slots.size(); ++i)
+            std::copy(hidden.ranges[i].original.begin(), hidden.ranges[i].original.end(),
+                      slots[i].indices->data.begin() + std::ptrdiff_t(IndexBytes(*slots[i].indices, slots[i].descriptor).first));
+        if (HasPostLoadCRC(target))
+            SetPostLoadCRC(target, hidden.postLoadCRC);
+    }
+
 private:
     friend class RZEnvironment;
     friend class RZGeometrySkin;
@@ -170,6 +238,118 @@ private:
         const CMChunk* indices = nullptr;
         bool inlined = false;
     };
+
+    struct EditTarget
+    {
+        CMChunk* libraryHeader = nullptr;
+        CMChunk* postHeader = nullptr;
+        std::vector<std::pair<CMChunk*, CMChunk*>> lods; // descriptors, buffers
+        std::vector<CMChunk*> indexLists;
+    };
+
+    struct MeshSlot
+    {
+        CMChunk* indices = nullptr;
+        uint32_t lodIndex = 0;
+        MeshDescriptor descriptor;
+    };
+
+    static EditTarget FindEditTarget(PKPackage& pkg, const CMChunkResourceHeader& header)
+    {
+        EditTarget target;
+        CMChunk* resource = const_cast<CMChunk*>(FindResource(pkg, header));
+        CMChunk* geometry = resource ? resource->FindChild(Geo_Geometry) : nullptr;
+        if (geometry && geometry->FindChild(Geo_GeomLOD))
+        {
+            CMChunk* post = pkg.FindRootAtOffset(header.GetDataOffset());
+            if (!post || post->GetMaskedID() != Gen_PostLoadData)
+                throw std::runtime_error("RZGeometry: no Gen_PostLoadData at the data offset of " + header.GetName());
+            target.postHeader = post->FindChild(GenSub_ResourceHeader);
+            if (!target.postHeader || !MatchesBuffers(CMChunkResourceHeader(*target.postHeader), header))
+                throw std::runtime_error("RZGeometry: the post-load header does not match " + header.GetName());
+            target.libraryHeader = resource->FindChild(GenSub_ResourceHeader);
+            for (CMChunk& descriptors : geometry->children)
+            {
+                if (descriptors.GetMaskedID() != Geo_GeomLOD || !descriptors.FindChild(Geo_GeomMesh))
+                    continue;
+                CMChunk* buffers = nullptr;
+                for (CMChunk& candidate : post->children)
+                    if (candidate.GetMaskedID() == Geo_GeomLOD && candidate.FindChild(GenSub_IndexList) &&
+                        LodIndex(candidate) == LodIndex(descriptors))
+                    {
+                        if (buffers)
+                            throw std::runtime_error("RZGeometry: duplicate LOD buffers in " + header.GetName());
+                        buffers = &candidate;
+                    }
+                if (!buffers)
+                    throw std::runtime_error("RZGeometry: index buffers are missing for LOD " +
+                                             std::to_string(LodIndex(descriptors)));
+                target.lods.push_back({&descriptors, buffers});
+            }
+        }
+        else
+        {
+            CMChunk* source = const_cast<CMChunk*>(pkg.FindChunkIf(
+                [&](const CMChunk& chunk) { return HasInlineBuffers(chunk) && DescribesResource(chunk, header); }));
+            if (!source)
+                throw std::runtime_error("RZGeometry: the geometry resource or its buffers are missing for " +
+                                         header.GetName());
+            target.libraryHeader = source->FindChild(GenSub_ResourceHeader);
+            for (CMChunk& lod : source->children)
+                if (lod.GetMaskedID() == Geo_GeomLOD && lod.FindChild(Geo_GeomMesh) && lod.FindChild(GenSub_IndexList))
+                    target.lods.push_back({&lod, &lod});
+        }
+        if (!target.libraryHeader || target.lods.empty())
+            throw std::runtime_error("RZGeometry: no editable mesh descriptors in " + header.GetName());
+        for (const auto& lod : target.lods)
+            target.indexLists.push_back(lod.second->FindChild(GenSub_IndexList));
+        return target;
+    }
+
+    static std::vector<MeshSlot> MaterialMeshes(const EditTarget& target, uint32_t material)
+    {
+        std::vector<MeshSlot> slots;
+        for (size_t i = 0; i < target.lods.size(); ++i)
+        {
+            CMChunk& descriptors = *target.lods[i].first;
+            const uint32_t lodIndex = target.lods[i].first == target.lods[i].second ? 0 : LodIndex(descriptors);
+            for (const CMChunk& chunk : descriptors.children)
+            {
+                if (chunk.GetMaskedID() != Geo_GeomMesh)
+                    continue;
+                const MeshDescriptor descriptor = MeshDescriptor::Parse(chunk);
+                if (descriptor.material == material)
+                {
+                    IndexBytes(*target.indexLists[i], descriptor);
+                    slots.push_back({target.indexLists[i], lodIndex, descriptor});
+                }
+            }
+        }
+        return slots;
+    }
+
+    static std::pair<size_t, size_t> IndexBytes(const CMChunk& indices, const MeshDescriptor& descriptor)
+    {
+        const size_t begin = size_t(descriptor.indexOffset) * 2;
+        const size_t end = begin + size_t(descriptor.indexCount) * 2;
+        if (end > indices.data.size())
+            throw std::runtime_error("RZGeometry: a mesh index range runs past its index buffer");
+        return {begin, end};
+    }
+
+    // SD PC v3 headers without a post-load CRC keep 0, as textures do.
+    static bool HasPostLoadCRC(const EditTarget& target)
+    {
+        const CMChunkResourceHeader header(*target.libraryHeader);
+        return !(header.isLittleEndian && header.version <= 3 && header.GetPostLoadDataCRC() == 0);
+    }
+
+    static void SetPostLoadCRC(const EditTarget& target, uint32_t crc)
+    {
+        CMChunkResourceHeader::SetPostLoadDataCRC(*target.libraryHeader, crc);
+        if (target.postHeader && target.postHeader != target.libraryHeader)
+            CMChunkResourceHeader::SetPostLoadDataCRC(*target.postHeader, crc);
+    }
 
     struct Layout
     {

@@ -237,11 +237,125 @@ namespace selftest
         Check(Throws([&] { RZGeometry::Load(pkg, missing); }), "a missing resource does not decode unrelated geometry");
     }
 
+    inline CMChunk HideTestMesh(uint32_t material, uint32_t vertexOffset, uint32_t firstIndex, uint32_t indexCount)
+    {
+        CMChunk mesh = CMChunk::Leaf(Geo_GeomMesh, RZGeometry::kMeshVersionEOT, {});
+        for (uint32_t value : { material, vertexOffset, 12u, 1u, 3u, firstIndex, indexCount, 0u, 0xFFFFFFFFu, 1u, 4u, 0u })
+            mesh.Append(value);
+        return mesh;
+    }
+
+    inline CMChunk HideTestLodInfo(uint32_t lodIndex, uint32_t meshes)
+    {
+        CMChunk info = CMChunk::Leaf(Geo_GeomLODInfo, 6, {});
+        for (uint32_t value : { meshes, 0u, 0u, lodIndex, 0x20000u, 0u })
+            info.Append(value);
+        return info;
+    }
+
+    // Retail layout: mesh descriptors in the library tree, buffers in Gen_PostLoadData at the header's data offset.
+    // LOD 0 draws material 0 then material 1; LOD 1 draws material 1 only.
+    inline PKPackage BuildPostLoadGeometry()
+    {
+        constexpr uint64_t kDataOffset = 0x4000;
+        const CMChunk header = CMChunkResourceHeader::Build(0x1234, kCMResourceType_Geometry, 31, 0, kDataOffset,
+                                                            0x11223344, "suit");
+        CMChunk geometry = CMChunk::Container(Geo_Geometry, 3);
+        CMChunk lod0 = CMChunk::Container(Geo_GeomLOD, 3);
+        lod0.AddChild(HideTestLodInfo(0, 2));
+        lod0.AddChild(HideTestMesh(0, 0, 0, 3));
+        lod0.AddChild(HideTestMesh(1, 64, 4, 4));
+        CMChunk lod1 = CMChunk::Container(Geo_GeomLOD, 3);
+        lod1.AddChild(HideTestLodInfo(1, 1));
+        lod1.AddChild(HideTestMesh(1, 0, 0, 3));
+        geometry.AddChild(std::move(lod0));
+        geometry.AddChild(std::move(lod1));
+        CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
+        resource.AddChild(header);
+        resource.AddChild(std::move(geometry));
+        CMChunk library = CMChunk::Container(Gen_GeometryLibrary, 3);
+        library.AddChild(std::move(resource));
+
+        const auto buffers = [](uint32_t lodIndex, std::vector<uint16_t> indexValues, size_t vertexBytes) {
+            CMChunk lod = CMChunk::Container(Geo_GeomLOD, 3);
+            lod.AddChild(HideTestLodInfo(lodIndex, lodIndex ? 1 : 2));
+            CMChunk indices = CMChunk::Leaf(GenSub_IndexList, 2, {});
+            for (uint16_t index : indexValues)
+                indices.Append(index);
+            CMChunk vertices = CMChunk::Leaf(GenSub_VertexList, 2, {});
+            const float positions[3][3] = { { -1, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+            while (vertices.data.size() < vertexBytes)
+                for (const auto& position : positions)
+                    for (float component : position)
+                        vertices.Append(component);
+            vertices.data.resize(vertexBytes);
+            lod.AddChild(std::move(indices));
+            lod.AddChild(std::move(vertices));
+            return lod;
+        };
+        CMChunk post = CMChunk::Container(Gen_PostLoadData, 0);
+        post.offset = kDataOffset;
+        post.AddChild(header);
+        post.AddChild(buffers(0, { 0, 2, 1, 0xAAAA, 0, 1, 2, 0xFFFF }, 100));
+        post.AddChild(buffers(1, { 1, 0, 2, 0xAAAA }, 36));
+
+        CMChunk root = CMChunk::Container(Root, 1);
+        root.AddChild(std::move(library));
+        root.AddChild(std::move(post));
+        PKPackage pkg;
+        pkg.rootChunks.push_back(std::move(root));
+        return pkg;
+    }
+
+    inline void TestHideMaterial(void (*Check)(bool, const char*))
+    {
+        PKPackage pkg = BuildPostLoadGeometry();
+        const PKPackage original = pkg;
+        CMChunk& libraryHeader = pkg.rootChunks[0].children[0].children[0].children[0];
+        CMChunk& postHeader = pkg.rootChunks[0].children[1].children[0];
+        const CMChunkResourceHeader header(libraryHeader);
+        Check(RZGeometry::Load(pkg, header).meshes.at(1).TriangleCount() == 1, "fixture mesh of material 1 draws");
+
+        const RZGeometry::HiddenMaterial hidden = RZGeometry::HideMaterial(pkg, header, 1);
+        Check(hidden.ranges.size() == 2 && hidden.postLoadCRC == 0x11223344, "every LOD's mesh of the material is hidden");
+        const auto& lod0 = pkg.rootChunks[0].children[1].children[1].children[1].data;
+        const auto& lod1 = pkg.rootChunks[0].children[1].children[2].children[1].data;
+        const auto& originalLod0 = original.rootChunks[0].children[1].children[1].children[1].data;
+        Check(std::equal(lod0.begin(), lod0.begin() + 8, originalLod0.begin()) &&
+                  std::all_of(lod0.begin() + 8, lod0.end(), [](uint8_t b) { return b == 0; }) &&
+                  std::all_of(lod1.begin(), lod1.begin() + 6, [](uint8_t b) { return b == 0; }) &&
+                  lod1[6] == 0xAA && lod1[7] == 0xAA,
+              "only the material's index ranges are collapsed, padding and other meshes stay");
+        Check(pkg.rootChunks[0].children[0].children[0].children[1].SerializedSize() ==
+                      original.rootChunks[0].children[0].children[0].children[1].SerializedSize() &&
+                  lod0.size() == originalLod0.size(),
+              "descriptors and buffer sizes are unchanged");
+        const uint32_t crc = CMChunkResourceHeader(libraryHeader).GetPostLoadDataCRC();
+        Check(crc != 0x11223344 && CMChunkResourceHeader(postHeader).GetPostLoadDataCRC() == crc,
+              "the post-load CRC is renewed in the library header and its post-load copy");
+
+        const RZGeometry geometry = RZGeometry::Load(pkg, header);
+        Check(geometry.meshes.size() == 2 && geometry.meshes[0].TriangleCount() == 1 &&
+                  geometry.meshes[1].TriangleCount() == 0 && geometry.meshes[1].VertexCount() == 3,
+              "a hidden mesh loads with its vertices and no triangles");
+
+        RZGeometry::UnhideMaterial(pkg, header, hidden);
+        pkg.ComputeLengths();
+        Check(pkg.Serialize() == original.Serialize(), "unhiding restores the original bytes and CRC");
+
+        Check(Throws([&] { RZGeometry::HideMaterial(pkg, header, 7); }), "a material no mesh uses is refused");
+        pkg.rootChunks[0].children[1].children[2].children[1].data.resize(4);
+        Check(Throws([&] { RZGeometry::HideMaterial(pkg, header, 1); }) && pkg.Serialize().size() > 0 &&
+                  pkg.rootChunks[0].children[1].children[1].children[1].data == originalLod0,
+              "an index range past its buffer is refused before anything is written");
+    }
+
     inline void TestResources(void (*Check)(bool, const char*))
     {
         TestPackageQueries(Check);
         TestAudioSample(Check);
         TestMaterialInfo(Check);
         TestGeometry(Check);
+        TestHideMaterial(Check);
     }
 }
