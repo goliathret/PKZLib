@@ -63,52 +63,62 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
     }
     RZGeometrySkin result;
     size_t meshIndex = 0;
-    for (const auto& d : descriptors->children)
+    for (const auto& meshChunk : descriptors->children)
     {
-        if (d.GetMaskedID() != Geo_GeomMesh)
+        if (meshChunk.GetMaskedID() != Geo_GeomMesh)
             continue;
-        if ((d.version != 8 && d.version != 10) || d.data.size() < 48 || meshIndex >= geometry.meshes.size())
+        const bool xboxMeshWithMaterialList =
+            PKZFormat::IsXboxMeshWithMaterialList(meshChunk.version, meshChunk.isLittleEndian);
+        if ((meshChunk.version != PKZFormat::EOT::Xbox360::kMeshVersion &&
+             meshChunk.version != PKZFormat::kMeshVersionWithMaterialList && !xboxMeshWithMaterialList) ||
+            meshChunk.data.size() < PKZFormat::kMeshDescriptorSize || meshIndex >= geometry.meshes.size())
             throw std::runtime_error("Unsupported skin mesh descriptor.");
-        const uint32_t material = geometry.meshes[meshIndex].material;
-        const uint32_t offset = U32(d, 4), stride = U32(d, 8), format = U32(d, 12);
-        const uint32_t count = U32(d, 16), paletteSize = U32(d, 28);
-        const size_t paletteOffset = d.version == 10 ? 48 + ((size_t(U32(d, 0)) + 3) & ~size_t(3)) : 48;
-        if (paletteOffset > d.data.size())
+        const uint32_t materialIndex = geometry.meshes[meshIndex].material;
+        const uint32_t vertexOffset = U32(meshChunk, 4);
+        const uint32_t stride = U32(meshChunk, 8);
+        const uint32_t vertexFormat = U32(meshChunk, 12);
+        const uint32_t vertexCount = U32(meshChunk, 16);
+        const uint32_t paletteSize = U32(meshChunk, 28);
+        size_t paletteOffset = PKZFormat::kMeshDescriptorSize;
+        if (PKZFormat::HasMeshMaterialList(meshChunk.version, meshChunk.isLittleEndian))
+            paletteOffset += (size_t(U32(meshChunk, 0)) + 3) & ~size_t(3);
+        if (paletteOffset > meshChunk.data.size())
             throw std::runtime_error("Truncated skin material list.");
-        if (count != geometry.meshes[meshIndex].VertexCount() || material >= geometry.materials.size() ||
-            !paletteSize || paletteSize > 256 || paletteSize > (d.data.size() - paletteOffset) / 4 || !stride ||
-            offset > vertices->data.size() || count > (vertices->data.size() - offset) / stride)
+        if (vertexCount != geometry.meshes[meshIndex].VertexCount() || materialIndex >= geometry.materials.size() ||
+            !paletteSize || paletteSize > 256 || paletteSize > (meshChunk.data.size() - paletteOffset) / 4 || !stride ||
+            vertexOffset > vertices->data.size() || vertexCount > (vertices->data.size() - vertexOffset) / stride)
             throw std::runtime_error("Skin vertex or palette data is invalid.");
-        const auto* materialSource = geometry.materials[material].source;
+        const auto* materialSource = geometry.materials[materialIndex].source;
         const bool pcVertices = materialSource && materialSource->isLittleEndian;
-        const auto pc = pcVertices
-                            ? CMChunkMaterialInfo::PCDeclaration(format, d.version == 10)
-                            : CMChunkMaterialInfo::VertexDeclaration{};
-        const auto* decl = pcVertices ? &pc : geometry.materials[material].FindDeclaration(format);
+        const bool packedPCSkin = meshChunk.version == PKZFormat::kMeshVersionWithMaterialList;
+        const auto pcDeclaration = pcVertices ? CMChunkMaterialInfo::PCDeclaration(vertexFormat, packedPCSkin)
+                                              : CMChunkMaterialInfo::VertexDeclaration{};
+        const auto* declaration = pcVertices ? &pcDeclaration
+                                             : geometry.materials[materialIndex].FindDeclaration(vertexFormat);
         const CMChunkMaterialInfo::VertexElement* indices = nullptr;
         const CMChunkMaterialInfo::VertexElement* weights = nullptr;
-        if (decl)
-            for (const auto& e : decl->elements)
-                if (e.stream == 0 && e.index == 0)
+        if (declaration)
+            for (const auto& element : declaration->elements)
+                if (element.stream == 0 && element.index == 0)
                 {
-                    if (e.usage == 2)
-                        indices = &e;
-                    if (e.usage == 1)
-                        weights = &e;
+                    if (element.usage == 2)
+                        indices = &element;
+                    if (element.usage == 1)
+                        weights = &element;
                 }
         CMChunkMaterialInfo::VertexElement packedIndices, packedWeights;
-        const uint32_t baseFormat = format & 0xFFF;
-        if (!indices && !weights && (format & 0x1000) &&
-            ((baseFormat == 0x603 && stride == 24) || (baseFormat == 0x627 && stride == 32)))
+        const uint32_t baseFormat = vertexFormat & 0xFFF;
+        if (!indices && !weights && (vertexFormat & 0x1000) &&
+            ((xboxMeshWithMaterialList && stride >= 20) ||
+             (baseFormat == 0x603 && stride == 24) || (baseFormat == 0x627 && stride == 32)))
         {
-            // Some passes only declare the unskinned inputs; EOT appends two UBYTE4 skin fields.
             packedIndices.offset = uint16_t(stride - 8);
             packedWeights.offset = uint16_t(stride - 4);
             packedIndices.type = packedWeights.type = 6;
             indices = &packedIndices;
             weights = &packedWeights;
         }
-        const bool rigid = pcVertices && !(format & 0x1000) && paletteSize == 1;
+        const bool rigid = (pcVertices || xboxMeshWithMaterialList) && !(vertexFormat & 0x1000) && paletteSize == 1;
         const bool floatWeights = weights &&
             weights->GetFormat() == CMChunkMaterialInfo::VertexElement::kFormat_32_32_32_32_FLOAT;
         if (!rigid && (!indices || !weights || indices->GetFormat() != 6 || (!floatWeights && weights->GetFormat() != 6) ||
@@ -116,9 +126,9 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
             weights->Size() > stride - weights->offset))
             throw std::runtime_error("This mesh does not have supported skin indices and weights.");
         std::vector<uint32_t> palette;
-        for (uint32_t i = 0; i < paletteSize; ++i)
+        for (uint32_t paletteIndex = 0; paletteIndex < paletteSize; ++paletteIndex)
         {
-            uint32_t bone = U32(d, paletteOffset + i * 4);
+            uint32_t bone = U32(meshChunk, paletteOffset + paletteIndex * sizeof(uint32_t));
             if (boneTable)
             {
                 if (bone >= skinToBone.size() || skinToBone[bone] == UINT32_MAX)
@@ -130,39 +140,39 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
             result.requiredBoneCount = std::max(result.requiredBoneCount, bone + 1);
             palette.push_back(bone);
         }
-        std::vector<Influence> skin(count);
-        for (uint32_t v = 0; v < count; ++v)
+        std::vector<Influence> skin(vertexCount);
+        for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex)
         {
             if (rigid)
             {
-                skin[v].bones[0] = palette[0];
-                skin[v].weights[0] = 1;
+                skin[vertexIndex].bones[0] = palette[0];
+                skin[vertexIndex].weights[0] = 1;
                 continue;
             }
-            const size_t base = offset + size_t(v) * stride;
-            const uint32_t packedIndices = U32(*vertices, base + indices->offset);
-            const uint32_t packedWeights = floatWeights ? 0 : U32(*vertices, base + weights->offset);
-            float sum = 0;
-            for (size_t i = 0; i < 4; ++i)
+            const size_t vertexStart = vertexOffset + size_t(vertexIndex) * stride;
+            const uint32_t packedIndices = U32(*vertices, vertexStart + indices->offset);
+            const uint32_t packedWeights = floatWeights ? 0 : U32(*vertices, vertexStart + weights->offset);
+            float weightSum = 0;
+            for (size_t influenceIndex = 0; influenceIndex < 4; ++influenceIndex)
             {
-                const uint32_t index = (packedIndices >> (8 * i)) & 255;
-                size_t at = base + weights->offset + i * 4;
-                const float weight = floatWeights ? vertices->Read<float>(at)
-                                                   : float((packedWeights >> (8 * i)) & 255) / 255;
+                const uint32_t index = (packedIndices >> (8 * influenceIndex)) & 255;
+                size_t weightOffset = vertexStart + weights->offset + influenceIndex * 4;
+                const float weight = floatWeights ? vertices->Read<float>(weightOffset)
+                                                   : float((packedWeights >> (8 * influenceIndex)) & 255) / 255;
                 if (!std::isfinite(weight) || weight < 0 || weight > 1.001f)
                     throw std::runtime_error("Invalid vertex skin weight.");
                 if (!weight)
                     continue;
                 if (index >= palette.size())
                     throw std::runtime_error("Vertex skin index is outside the bone palette.");
-                skin[v].bones[i] = palette[index];
-                skin[v].weights[i] = weight;
-                sum += skin[v].weights[i];
+                skin[vertexIndex].bones[influenceIndex] = palette[index];
+                skin[vertexIndex].weights[influenceIndex] = weight;
+                weightSum += skin[vertexIndex].weights[influenceIndex];
             }
-            if (sum < .001f)
+            if (weightSum < .001f)
                 throw std::runtime_error("Skinned vertex has no bone weights.");
-            for (float& w : skin[v].weights)
-                w /= sum;
+            for (float& w : skin[vertexIndex].weights)
+                w /= weightSum;
         }
         result.meshes.push_back(std::move(skin));
         ++meshIndex;

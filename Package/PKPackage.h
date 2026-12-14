@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <istream>
 #include <sstream>
@@ -45,6 +46,7 @@ public:
     std::vector<uint8_t> tailBytes;
     std::vector<std::string> warnings;
     bool isLittleEndian = false;
+    std::filesystem::path sourcePath;
 
     bool wasCompressed = false;
     BUCompressHeader compressHeader{};
@@ -68,17 +70,16 @@ public:
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         file.close();
         ReadFromMemory(bytes);
+        sourcePath = std::filesystem::u8path(filePath);
     }
 
     void ReadFromMemory(const std::vector<uint8_t>& bytes)
     {
+        sourcePath.clear();
         wasCompressed = BUDecompress::IsCompressed(bytes.data(), bytes.size());
         if (wasCompressed)
         {
-            BUDecompress d;
-            d.ParseHeader(bytes.data(), bytes.size());
-            compressHeader = d.mCompHeader;
-            const std::vector<uint8_t> raw = BUDecompress::Decompress(bytes.data(), bytes.size());
+            const auto raw = Unpack(bytes);
             ParseChunks(raw.data(), raw.size());
         }
         else
@@ -89,15 +90,13 @@ public:
 
     void ReadFromMemoryAutoEndian(const std::vector<uint8_t>& bytes)
     {
+        sourcePath.clear();
         std::vector<uint8_t> decompressed;
         const std::vector<uint8_t>* raw = &bytes;
         wasCompressed = BUDecompress::IsCompressed(bytes.data(), bytes.size());
         if (wasCompressed)
         {
-            BUDecompress decoder;
-            decoder.ParseHeader(bytes.data(), bytes.size());
-            compressHeader = decoder.mCompHeader;
-            decompressed = BUDecompress::Decompress(bytes);
+            decompressed = Unpack(bytes);
             raw = &decompressed;
         }
         if (raw->size() >= 12)
@@ -125,6 +124,16 @@ public:
         ParseChunks(raw->data(), raw->size());
     }
 
+private:
+    std::vector<uint8_t> Unpack(const std::vector<uint8_t>& bytes)
+    {
+        BUDecompress decoder;
+        decoder.ParseHeader(bytes.data(), bytes.size());
+        compressHeader = decoder.mCompHeader;
+        return decoder.DecodeSectors(bytes.data(), bytes.size());
+    }
+
+public:
     std::vector<uint8_t> Serialize() const
     {
         std::ostringstream out(std::ios::binary);
@@ -160,6 +169,7 @@ public:
             options.bigEndian32 = compressHeader.bigEndian;
             options.wideOffsets = compressHeader.wideOffsets;
             options.lookupFirst = compressHeader.lookupFirst;
+            options.wideBigEndian = compressHeader.bigEndian && compressHeader.wideOffsets;
         }
         return options;
     }

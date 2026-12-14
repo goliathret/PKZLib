@@ -22,8 +22,8 @@ namespace
 
 RZEnvironment RZEnvironment::Load(const PKPackage& package, const CMChunkResourceHeader& header)
 {
-    if (package.isLittleEndian || header.GetResourceType() != kCMResourceType_Environment)
-        throw std::runtime_error("RZEnvironment: expected an EOT Xbox environment");
+    if (!IsEnvironment(header))
+        throw std::runtime_error("RZEnvironment: expected an Xbox 360 environment");
     const auto* resource = package.FindChunkIf([&](const CMChunk& chunk) {
         if (chunk.GetMaskedID() != GenSub_Resource || !chunk.FindChild(Env_Render))
             return false;
@@ -56,8 +56,12 @@ RZEnvironment RZEnvironment::Load(const PKPackage& package, const CMChunkResourc
 
 void RZEnvironment::ReadWorld(const CMChunk& chunk)
 {
-    constexpr size_t recordSize = PKZFormat::EOT::Xbox360::kWorldPrimitiveSize;
-    if (chunk.version != PKZFormat::EOT::Xbox360::kWorldPrimitiveVersion || chunk.data.size() % recordSize)
+    using namespace PKZFormat;
+    const bool usesExtendedPrimitives = chunk.version == TASM2::Xbox360::kWorldPrimitiveVersion;
+    const size_t recordSize = usesExtendedPrimitives ? TASM2::Xbox360::kWorldPrimitiveSize
+                                                    : EOT::Xbox360::kWorldPrimitiveSize;
+    if ((!usesExtendedPrimitives && chunk.version != EOT::Xbox360::kWorldPrimitiveVersion) ||
+        chunk.data.size() % recordSize)
         throw std::runtime_error("RZEnvironment: unsupported world primitive table version/layout");
     std::unordered_map<uint64_t, size_t> groups;
     for (size_t offset = 0; offset < chunk.data.size(); offset += recordSize)
@@ -91,26 +95,39 @@ void RZEnvironment::ReadWorld(const CMChunk& chunk)
 
 void RZEnvironment::ReadObjects(const CMChunk& chunk)
 {
-    constexpr size_t headerSize = 60;
-    constexpr size_t meshSize = 44;
+    constexpr size_t kObjectHeaderSize = 44;
+    constexpr size_t kLodHeaderSize = 16;
+    constexpr size_t kLodCountOffset = 20;
+    constexpr size_t kMeshCountOffset = 4;
+    constexpr size_t kMeshRecordSize = 44;
     if (chunk.version != 13)
         throw std::runtime_error("RZEnvironment: unsupported object table version " +
                                  std::to_string(chunk.version));
-    size_t offset = 0;
-    size_t object = 0;
-    while (offset < chunk.data.size())
+    size_t objectOffset = 0;
+    size_t objectIndex = 0;
+    while (objectOffset < chunk.data.size())
     {
-        if (chunk.data.size() - offset < headerSize)
+        const size_t remaining = chunk.data.size() - objectOffset;
+        if (remaining < kObjectHeaderSize || objectOffset > UINT32_MAX)
             throw std::runtime_error("RZEnvironment: truncated object header");
-        const uint16_t count = Short(chunk, offset + 48);
-        offset += headerSize;
-        if (size_t(count) * meshSize > chunk.data.size() - offset)
+        const uint16_t lodCount = Short(chunk, objectOffset + kLodCountOffset);
+        const size_t headerSize = kObjectHeaderSize + lodCount * kLodHeaderSize;
+        if (!lodCount || headerSize > remaining)
+            throw std::runtime_error("RZEnvironment: truncated object LOD headers");
+        const size_t firstMeshCountOffset = objectOffset + kObjectHeaderSize + kMeshCountOffset;
+        const uint16_t primaryMeshCount = Short(chunk, firstMeshCountOffset);
+        size_t totalMeshCount = primaryMeshCount;
+        for (uint16_t lodIndex = 1; lodIndex < lodCount; ++lodIndex)
+            totalMeshCount += Short(chunk, firstMeshCountOffset + lodIndex * kLodHeaderSize);
+        if (totalMeshCount > (remaining - headerSize) / kMeshRecordSize)
             throw std::runtime_error("RZEnvironment: truncated object meshes");
         Part part;
-        part.name = "Object " + std::to_string(object++);
+        part.name = "Object " + std::to_string(objectIndex++);
         part.localSpace = true;
-        for (uint16_t mesh = 0; mesh < count; ++mesh, offset += meshSize)
+        part.objectOffset = static_cast<uint32_t>(objectOffset);
+        for (uint16_t meshIndex = 0; meshIndex < primaryMeshCount; ++meshIndex)
         {
+            const size_t offset = objectOffset + headerSize + meshIndex * kMeshRecordSize;
             Primitive primitive;
             primitive.indexCount = Word(chunk, offset);
             primitive.vertexCount = Short(chunk, offset + 4);
@@ -127,6 +144,7 @@ void RZEnvironment::ReadObjects(const CMChunk& chunk)
         if (!part.primitives.empty())
             part.name += " - " + materials[part.primitives[0].material].name;
         parts.push_back(std::move(part));
+        objectOffset += headerSize + totalMeshCount * kMeshRecordSize;
     }
 }
 

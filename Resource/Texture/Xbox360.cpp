@@ -1,4 +1,5 @@
 #include "../RZTexture.h"
+#include "../../Formats/ChunkLayouts.h"
 
 namespace
 {
@@ -33,6 +34,11 @@ RZTexture::Descriptor RZTexture::Descriptor::ParseXbox(const CMChunk& textureDat
 {
     size_t offset = 0;
     Descriptor descriptor;
+    if (PKZFormat::IsSplitMipTextureData(textureData.version, textureData.isLittleEndian))
+    {
+        descriptor.storage = Storage::Xbox360SplitMips;
+        offset = PKZFormat::TASM2::Xbox360::kTextureDataPrefixSize;
+    }
     descriptor.kind = textureData.Read<uint32_t>(offset);
     descriptor.flags = textureData.Read<uint32_t>(offset);
     if (descriptor.flags & kFlagLightmapScale)
@@ -55,7 +61,7 @@ RZTexture::Descriptor RZTexture::Descriptor::ParseXbox(const CMChunk& textureDat
     descriptor.mipOffset = textureData.Read<uint32_t>(offset);
     if (descriptor.Is2D())
         descriptor.pitch = textureData.Read<uint32_t>(offset);
-    if (!descriptor.IsVolume())
+    if (!descriptor.IsVolume() && !descriptor.UsesSplitMipLayout())
     {
         descriptor.lowDataOffset = textureData.Read<uint32_t>(offset);
         descriptor.lowLevels = textureData.Read<uint32_t>(offset);

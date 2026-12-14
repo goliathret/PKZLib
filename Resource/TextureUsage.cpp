@@ -41,14 +41,15 @@ void TextureUsageIndex::Build(const PKPackage* source)
         {
             const CMChunkResourceHeader header(*rawHeader);
             const auto type = header.GetResourceType();
-            if (type != kCMResourceType_Geometry && type != kCMResourceType_Environment)
+            const bool isEnvironment = RZEnvironment::IsEnvironment(header);
+            if (type != kCMResourceType_Geometry && !isEnvironment)
                 return;
             Usage owner;
             owner.resource = &chunk;
             owner.resourceName = header.GetName();
             owner.languageMask = header.GetLanguageMask();
             owner.qualityLevel = header.GetQualityLevel();
-            if (type == kCMResourceType_Environment)
+            if (isEnvironment)
             {
                 const auto environment = RZEnvironment::Load(*package, header);
                 for (size_t part = 1; part < environment.parts.size(); ++part)

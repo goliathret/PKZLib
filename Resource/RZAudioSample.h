@@ -72,27 +72,36 @@ public:
 
     static bool IsSampleChunk(const CMChunk& chunk)
     {
-        return chunk.GetMaskedID() == Audio_SampleData || chunk.GetMaskedID() == CutScene_Audio_SampleData;
+        return chunk.GetMaskedID() == Audio_SampleData || chunk.GetMaskedID() == CutScene_Audio_SampleData ||
+               (!chunk.isLittleEndian && chunk.GetMaskedID() == WwiseMediaData);
     }
 
-    static RZAudioSample Load(const PKPackage& pkg, const CMChunkResourceHeader& header)
+    static RZAudioSample Load(const PKPackage& package, const CMChunkResourceHeader& resourceHeader)
     {
-        const CMChunk* post = pkg.FindRootAtOffset(header.GetDataOffset());
-        const CMChunk* chunk = post && post->GetMaskedID() == Gen_PostLoadData ? post->FindChild(Audio_SampleData) : nullptr;
-        if (!chunk)
-            throw std::runtime_error("RZAudioSample: no Audio_SampleData at the data offset of " + header.GetName());
-        RZAudioSample sample = FromChunk(pkg, *chunk);
-        sample.name = header.GetName();
+        const auto* postLoad = package.FindRootAtOffset(resourceHeader.GetDataOffset());
+        const CMChunk* sampleChunk = nullptr;
+        if (postLoad && postLoad->GetMaskedID() == Gen_PostLoadData)
+        {
+            sampleChunk = postLoad->FindChild(Audio_SampleData);
+            if (!sampleChunk && !package.isLittleEndian)
+                sampleChunk = postLoad->FindChild(WwiseMediaData);
+        }
+        if (!sampleChunk)
+            throw std::runtime_error("RZAudioSample: no post-load sample data for " + resourceHeader.GetName());
+        RZAudioSample sample = FromChunk(package, *sampleChunk);
+        sample.name = resourceHeader.GetName();
         return sample;
     }
 
-    static RZAudioSample FromChunk(const PKPackage& pkg, const CMChunk& chunk)
+    static RZAudioSample FromChunk(const PKPackage& package, const CMChunk& chunk)
     {
         RZAudioSample sample;
         if (chunk.GetMaskedID() == Audio_SampleData)
             sample.ReadSampleData(chunk);
         else if (chunk.GetMaskedID() == CutScene_Audio_SampleData)
-            sample.ReadCutsceneData(pkg, chunk);
+            sample.ReadCutsceneData(package, chunk);
+        else if (!chunk.isLittleEndian && chunk.GetMaskedID() == WwiseMediaData)
+            sample.ReadWwiseData(package, chunk);
         else
             throw std::runtime_error("RZAudioSample: not an audio sample chunk");
         if ((!sample.IsPC() && !sample.format.IsValid()) || sample.data.empty())
@@ -155,6 +164,7 @@ public:
 private:
     std::vector<uint8_t> pcWaveFormat;
     void ReadPCSampleData(const CMChunk& chunk);
+    void ReadWwiseData(const PKPackage& package, const CMChunk& mediaChunk);
     std::vector<uint8_t> BuildPCWave() const;
     static constexpr size_t kSampleDataHeaderSize = 80;
     static constexpr size_t kCutsceneDataHeaderSize = 20;

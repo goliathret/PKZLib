@@ -9,6 +9,8 @@ namespace
     const PKZFormat::LayeredMaterialLayout& GetMaterialLayout(const CMChunk& chunk)
     {
         using namespace PKZFormat;
+        if (!chunk.isLittleEndian && chunk.version == TASM2::Xbox360::kMaterialLayout.chunkVersion)
+            return TASM2::Xbox360::kMaterialLayout;
         if (chunk.isLittleEndian)
         {
             for (const auto* layout : {&SD::PC::kMaterialLayout, &TASM::PC::kMaterialLayout, &TASM2::PC::kMaterialLayout})
@@ -20,7 +22,7 @@ namespace
     }
 }
 
-CMChunkMaterialInfo CMChunkMaterialInfo::ParsePC(const CMChunk& chunk)
+CMChunkMaterialInfo CMChunkMaterialInfo::ParseLayered(const CMChunk& chunk)
 {
     const auto& layout = GetMaterialLayout(chunk);
     Reader reader(chunk);

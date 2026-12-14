@@ -40,10 +40,12 @@ public:
         enum class Storage
         {
             Xbox360,
-            PC
+            PC,
+            Xbox360SplitMips,
         };
         Storage storage = Storage::Xbox360;
         bool IsPC() const { return storage == Storage::PC; }
+        bool UsesSplitMipLayout() const { return storage == Storage::Xbox360SplitMips; }
         uint32_t kind = k2D;
         uint32_t flags = kFlagSRGB;
         float lightmapScale[3] = {1, 1, 1};
@@ -74,15 +76,7 @@ public:
         bool IsVolume() const { return kind == kVolume; }
         uint32_t PreviewWidth() const { return width * (IsVolume() ? depth : IsPC() && IsCube() ? 6 : 1); }
 
-        size_t Size() const
-        {
-            if (IsPC())
-                return kPCHeaderSize;
-            return 8 + (flags & kFlagLightmapScale ? 12 : 0) + (flags & kFlagNormalScale ? 4 : 0) +
-                   (kind == k2D     ? 52
-                    : kind == kCube ? 44
-                                    : 40);
-        }
+        size_t Size() const;
 
         XenosTexture::Layout Layout() const;
 
@@ -107,28 +101,10 @@ public:
     // DDS bytes on PC; an XG texture allocation on Xbox 360.
     std::vector<uint8_t> gpuData;
 
-    static RZTexture Load(const PKPackage& pkg, const CMChunkResourceHeader& header)
-    {
-        const CMChunk* post = pkg.FindRootAtOffset(header.GetDataOffset());
-        if (!post || post->GetMaskedID() != Gen_PostLoadData)
-            throw std::runtime_error("RZTexture: no Gen_PostLoadData at the header's data offset for " +
-                                     header.GetName());
-        const CMChunk* data = post->FindChild(Texture_Data);
-        if (!data)
-            throw std::runtime_error("RZTexture: Gen_PostLoadData without Texture_Data for " +
-                                     header.GetName());
-        RZTexture t;
-        t.name = header.GetName();
-        t.nameCRC = header.GetCRC();
-        t.languageMask = header.GetLanguageMask();
-        t.originalHeader = header;
-        t.dataVersion = data->version;
-        t.desc = Descriptor::Parse(*data);
-        if (t.desc.IsPC())
-            t.pcHeader.assign(data->data.begin(), data->data.begin() + Descriptor::kPCHeaderSize);
-        t.gpuData.assign(data->data.begin() + static_cast<std::ptrdiff_t>(t.desc.Size()), data->data.end());
-        return t;
-    }
+    static RZTexture Load(const PKPackage& pkg, const CMChunkResourceHeader& header);
+
+    static const CMChunk* HighMipsOffsetChunk(const CMChunk& resource);
+    static const CMChunk* HighMipsContainer(const PKPackage& pkg, const CMChunk& resource);
 
     static std::vector<CMChunkResourceHeader> Headers(const PKPackage& pkg)
     {
@@ -278,6 +254,7 @@ private:
     std::vector<uint8_t> XboxDds() const;
     void ReplaceXbox(const BUDds::Image& image);
     std::vector<uint8_t> pcHeader;
+    size_t highMipDataSize = 0;
     uint16_t dataVersion = kTextureDataVersion;
     std::optional<CMChunkResourceHeader> originalHeader;
     std::vector<uint8_t> DecodePC() const;
@@ -288,23 +265,22 @@ private:
     void ReencodeVolume(const uint8_t* rgba, uint32_t width, uint32_t height);
     void ReplaceLevels(const std::vector<BUDds::Level>& levels);
 
-    static CMChunk* FindLibraryHeader(PKPackage& pkg, uint32_t nameCRC,
-                                      const std::optional<CMChunkResourceHeader>& original)
+    CMChunk* FindLibraryResource(PKPackage& package) const
     {
-        for (CMChunk& root : pkg.rootChunks)
+        for (auto& root : package.rootChunks)
         {
             if (root.GetMaskedID() != Root)
                 continue;
-            for (CMChunk& lib : root.children)
+            for (auto* library : root.FindChildren(Gen_TextureLibrary))
             {
-                if (lib.GetMaskedID() != Gen_TextureLibrary)
-                    continue;
-                for (CMChunk& res : lib.children)
+                for (auto& resource : library->children)
                 {
-                    CMChunk* header = res.FindChild(GenSub_ResourceHeader);
-                    if (header && CMChunkResourceHeader(*header).GetCRC() == nameCRC &&
-                        (!original || CMChunkResourceHeader(*header).IsSameResource(*original)))
-                        return header;
+                    const auto* headerChunk = resource.FindChild(GenSub_ResourceHeader);
+                    if (!headerChunk)
+                        continue;
+                    const CMChunkResourceHeader header(*headerChunk);
+                    if (header.GetCRC() == nameCRC && (!originalHeader || header.IsSameResource(*originalHeader)))
+                        return &resource;
                 }
             }
         }

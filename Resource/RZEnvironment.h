@@ -22,6 +22,7 @@ public:
         std::string name;
         std::vector<Primitive> primitives;
         bool localSpace = false;
+        uint32_t objectOffset = 0;
     };
 
     std::string name;
@@ -31,6 +32,11 @@ public:
 
     // The package owns the buffers and must outlive this resource view.
     static RZEnvironment Load(const PKPackage& package, const CMChunkResourceHeader& header);
+    static bool IsEnvironment(const CMChunkResourceHeader& header)
+    {
+        return !header.isLittleEndian && (header.GetResourceType() == kCMResourceType_Environment ||
+                                          header.GetResourceType() == kCMResourceType_EnvironmentRender);
+    }
     RZGeometry Geometry(size_t part) const;
 
 private:

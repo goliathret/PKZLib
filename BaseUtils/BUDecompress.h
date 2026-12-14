@@ -84,123 +84,124 @@ public:
             return;
         if (ReadTables(file, size, false, false) || ReadTables(file, size, false, true))
             return;
+        if (bigEndian && ReadTables(file, size, true, true))
+            return;
         throw std::runtime_error("BUDecompress: invalid sector or lookup tables");
     }
 
 private:
-    bool ReadTables(const uint8_t* file, size_t size, bool wide, bool lookupFirst)
+    bool ReadTables(const uint8_t* container, size_t containerSize, bool wideOffsets, bool lookupFirst)
     {
-        const bool big = mCompHeader.bigEndian;
-        const size_t fixed = wide ? 40 : 28;
-        const size_t entry = wide ? 8 : 4;
-        if (size < fixed)
+        const bool bigEndian = mCompHeader.bigEndian;
+        const size_t fixedHeaderSize = wideOffsets ? 40 : 28;
+        const size_t sectorEndSize = wideOffsets ? 8 : 4;
+        if (containerSize < fixedHeaderSize)
             return false;
-        const uint64_t compressed = wide ? ReadU64(file + 16, big) : ReadU32(file + 20, big);
-        const uint64_t uncompressed = wide ? ReadU64(file + 24, big) : ReadU32(file + 24, big);
-        const uint32_t sectors = ReadU32(file + (wide ? 32 : 16), big);
+        const uint64_t compressedSize = wideOffsets ? ReadU64(container + 16, bigEndian)
+                                                    : ReadU32(container + 20, bigEndian);
+        const uint64_t uncompressedSize = wideOffsets ? ReadU64(container + 24, bigEndian)
+                                                      : ReadU32(container + 24, bigEndian);
+        const uint32_t sectorCount = ReadU32(container + (wideOffsets ? 32 : 16), bigEndian);
         const uint32_t sectorSize = mCompHeader.uiSectorSize;
         const uint64_t headerSize = mCompHeader.uiTotalHeaderSize;
-        if (headerSize < fixed || compressed > size - headerSize ||
-            sectors != (compressed + sectorSize - 1) / sectorSize)
+        if (headerSize < fixedHeaderSize || compressedSize > containerSize - headerSize ||
+            sectorCount != (compressedSize + sectorSize - 1) / sectorSize)
             return false;
-        const uint64_t lookupCount = uncompressed / sectorSize + (uncompressed % sectorSize != 0);
-        if (lookupCount > headerSize / 4 || sectors > headerSize / entry)
+        const uint64_t lookupCount = uncompressedSize / sectorSize + (uncompressedSize % sectorSize != 0);
+        if (lookupCount > headerSize / 4 || sectorCount > headerSize / sectorEndSize)
             return false;
-        const size_t lookupOffset = lookupFirst ? fixed : fixed + size_t(sectors) * entry;
-        const size_t tableOffset =
-            lookupFirst ? (fixed + size_t(lookupCount) * 4 + entry - 1) / entry * entry : fixed;
-        if (lookupOffset + lookupCount * 4 > headerSize || tableOffset + size_t(sectors) * entry > headerSize)
+        const size_t lookupOffset = lookupFirst ? fixedHeaderSize : fixedHeaderSize + size_t(sectorCount) * sectorEndSize;
+        const size_t lookupEnd = lookupOffset + size_t(lookupCount) * sizeof(uint32_t);
+        const size_t sectorEndsOffset = lookupFirst ? AlignTo(lookupEnd, sectorEndSize) : fixedHeaderSize;
+        if (lookupEnd > headerSize || sectorEndsOffset + size_t(sectorCount) * sectorEndSize > headerSize)
             return false;
-        std::vector<uint64_t> table;
-        uint64_t previous = 0;
-        for (uint32_t i = 0; i < sectors; ++i)
+        std::vector<uint64_t> sectorEnds;
+        uint64_t previousEnd = 0;
+        for (uint32_t sectorIndex = 0; sectorIndex < sectorCount; ++sectorIndex)
         {
-            const auto* address = file + tableOffset + size_t(i) * entry;
-            const uint64_t end = wide ? ReadU64(address, big) : ReadU32(address, big);
-            if (end <= previous || end > uncompressed)
+            const auto* entryBytes = container + sectorEndsOffset + size_t(sectorIndex) * sectorEndSize;
+            const uint64_t sectorEnd = wideOffsets ? ReadU64(entryBytes, bigEndian) : ReadU32(entryBytes, bigEndian);
+            if (sectorEnd <= previousEnd || sectorEnd > uncompressedSize)
                 return false;
-            table.push_back(end);
-            previous = end;
+            sectorEnds.push_back(sectorEnd);
+            previousEnd = sectorEnd;
         }
-        if (previous != uncompressed)
+        if (previousEnd != uncompressedSize)
             return false;
-        std::vector<uint32_t> lookup;
-        for (uint64_t i = 0; i < lookupCount; ++i)
+        std::vector<uint32_t> sectorLookup;
+        for (uint64_t lookupIndex = 0; lookupIndex < lookupCount; ++lookupIndex)
         {
-            const auto sector = ReadU32(file + lookupOffset + size_t(i) * 4, big);
-            if (sector >= sectors)
+            const auto sectorIndex = ReadU32(container + lookupOffset + size_t(lookupIndex) * 4, bigEndian);
+            if (sectorIndex >= sectorCount)
                 return false;
-            lookup.push_back(sector);
+            sectorLookup.push_back(sectorIndex);
         }
-        mSectorTable = std::move(table);
-        mLookup = std::move(lookup);
-        muiNbSectors = sectors;
-        muiDecompSize = static_cast<uint32_t>(uncompressed);
-        mCompHeader.uiCompDataSize = compressed;
-        mCompHeader.uiUncompFileSize = uncompressed;
-        mCompHeader.uiNbSectorsCompData = sectors;
-        mCompHeader.uiPadding = wide ? ReadU32(file + 36, big) : 0;
-        mCompHeader.wideOffsets = wide;
+        mSectorTable = std::move(sectorEnds);
+        mLookup = std::move(sectorLookup);
+        muiNbSectors = sectorCount;
+        muiDecompSize = static_cast<uint32_t>(uncompressedSize);
+        mCompHeader.uiCompDataSize = compressedSize;
+        mCompHeader.uiUncompFileSize = uncompressedSize;
+        mCompHeader.uiNbSectorsCompData = sectorCount;
+        mCompHeader.uiPadding = wideOffsets ? ReadU32(container + 36, bigEndian) : 0;
+        mCompHeader.wideOffsets = wideOffsets;
         mCompHeader.lookupFirst = lookupFirst;
+        mbBigEndian32 = bigEndian && !wideOffsets;
         return true;
     }
+
+    static constexpr size_t AlignTo(size_t offset, size_t alignment)
+    {
+        return (offset + alignment - 1) / alignment * alignment;
+    }
+
+    friend class BUCompress;
 
 public:
     uint64_t SectorStart(uint32_t sector) const { return sector ? mSectorTable[sector - 1] : 0; }
     uint64_t SectorEnd(uint32_t sector) const { return mSectorTable[sector]; }
 
-    size_t DecompressSector(const uint8_t* file, size_t size, uint32_t sector, uint8_t* out, size_t outCap) const
+    size_t DecompressSector(const uint8_t* container, size_t containerSize, uint32_t sectorIndex,
+                            uint8_t* output, size_t outputCapacity) const
     {
-        if (sector >= muiNbSectors)
+        if (sectorIndex >= muiNbSectors)
             throw std::runtime_error("BUDecompress: sector out of range");
-        const uint64_t want = SectorEnd(sector) - SectorStart(sector);
-        if (want > outCap)
+        const uint64_t expectedSize = SectorEnd(sectorIndex) - SectorStart(sectorIndex);
+        if (expectedSize > outputCapacity)
             throw std::runtime_error("BUDecompress: output buffer too small for the sector");
 
-        const uint64_t begin = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(sector) * mCompHeader.uiSectorSize;
-        if (begin >= size)
+        const uint64_t inputOffset = uint64_t(mCompHeader.uiTotalHeaderSize) +
+                                     uint64_t(sectorIndex) * mCompHeader.uiSectorSize;
+        if (inputOffset >= containerSize)
             throw std::runtime_error("BUDecompress: sector beyond the file");
-        const size_t avail = static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, size - begin));
+        const size_t availableInput =
+            static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inputOffset));
 
-        z_stream strm{};
-        if (inflateInit(&strm) != Z_OK)
+        z_stream stream{};
+        if (inflateInit(&stream) != Z_OK)
             throw std::runtime_error("BUDecompress: inflateInit failed");
-        strm.next_in = const_cast<Bytef*>(file + begin);
-        strm.avail_in = static_cast<uInt>(avail);
-        strm.next_out = out;
-        strm.avail_out = static_cast<uInt>(outCap);
+        stream.next_in = const_cast<Bytef*>(container + inputOffset);
+        stream.avail_in = static_cast<uInt>(availableInput);
+        stream.next_out = output;
+        stream.avail_out = static_cast<uInt>(expectedSize);
 
-        int rc = Z_OK;
-        while (rc == Z_OK && strm.avail_in && strm.avail_out)
-            rc = inflate(&strm, Z_NO_FLUSH);
-        const size_t produced = strm.total_out;
-        inflateEnd(&strm);
-        if (produced < want)
-            throw std::runtime_error("BUDecompress: sector " + std::to_string(sector) + " produced " +
-                                     std::to_string(produced) + " bytes, table expects " + std::to_string(want) +
-                                     " (zlib rc " + std::to_string(rc) + ")");
-        return static_cast<size_t>(want);
+        int result = Z_OK;
+        while (result == Z_OK && stream.avail_in && stream.avail_out)
+            result = inflate(&stream, Z_NO_FLUSH);
+        const size_t decodedSize = stream.total_out;
+        inflateEnd(&stream);
+        if (decodedSize < expectedSize)
+            throw std::runtime_error("BUDecompress: sector " + std::to_string(sectorIndex) + " produced " +
+                                     std::to_string(decodedSize) + " bytes, table expects " + std::to_string(expectedSize) +
+                                     " (zlib rc " + std::to_string(result) + ")");
+        return static_cast<size_t>(expectedSize);
     }
 
-    static std::vector<uint8_t> Decompress(const uint8_t* file, size_t size)
+    static std::vector<uint8_t> Decompress(const uint8_t* container, size_t containerSize)
     {
-        BUDecompress d;
-        d.ParseHeader(file, size);
-        std::vector<uint8_t> out;
-        out.resize(static_cast<size_t>(d.mCompHeader.uiUncompFileSize));
-        std::vector<uint8_t> scratch(std::max<uint32_t>(d.mCompHeader.uiBigChunkSize, d.mCompHeader.uiSectorSize * 8));
-        size_t pos = 0;
-        for (uint32_t i = 0; i < d.muiNbSectors; ++i)
-        {
-            const size_t n = d.DecompressSector(file, size, i, scratch.data(), scratch.size());
-            if (pos + n > out.size())
-                throw std::runtime_error("BUDecompress: sector table overruns the uncompressed size");
-            std::memcpy(out.data() + pos, scratch.data(), n);
-            pos += n;
-        }
-        if (pos != out.size())
-            throw std::runtime_error("BUDecompress: sector table does not cover the uncompressed size");
-        return out;
+        BUDecompress decoder;
+        decoder.ParseHeader(container, containerSize);
+        return decoder.DecodeSectors(container, containerSize);
     }
 
     static std::vector<uint8_t> Decompress(const std::vector<uint8_t>& file)
@@ -208,6 +209,22 @@ public:
         return Decompress(file.data(), file.size());
     }
 
+private:
+    friend class PKPackage;
+
+    std::vector<uint8_t> DecodeSectors(const uint8_t* container, size_t containerSize) const
+    {
+        if (mCompHeader.uiUncompFileSize > SIZE_MAX)
+            throw std::runtime_error("BUDecompress: uncompressed data exceeds addressable memory");
+        std::vector<uint8_t> output(static_cast<size_t>(mCompHeader.uiUncompFileSize));
+        const auto sectorCapacity = std::max(mCompHeader.uiBigChunkSize, mCompHeader.uiSectorSize * 8);
+        for (uint32_t sectorIndex = 0; sectorIndex < muiNbSectors; ++sectorIndex)
+            DecompressSector(container, containerSize, sectorIndex, output.data() + SectorStart(sectorIndex),
+                             std::min<uint64_t>(sectorCapacity, output.size() - SectorStart(sectorIndex)));
+        return output;
+    }
+
+public:
     void DecompressInto(const uint8_t* file, size_t size, std::vector<uint8_t>& out)
     {
         out = Decompress(file, size);
@@ -224,6 +241,7 @@ struct BUCompressOptions
     bool bigEndian32 = true;
     bool wideOffsets = true;
     bool lookupFirst = false;
+    bool wideBigEndian = false;
 };
 
 class BUCompress
@@ -234,116 +252,119 @@ public:
     static constexpr uint8_t kChunkPadding = 0xDA;
 
     // Reproduces the retail packer's output byte for byte.
-    static std::vector<uint8_t> Compress(const uint8_t* data, size_t size, const Options& opt = Options())
+    static std::vector<uint8_t> Compress(const uint8_t* input, size_t inputSize, const Options& options = Options())
     {
-        if (opt.sectorSize < 1024 || opt.bigChunkSize < opt.sectorSize)
+        if (options.sectorSize < 1024 || options.bigChunkSize < options.sectorSize)
             throw std::runtime_error("BUCompress: bad options");
 
         std::vector<std::vector<uint8_t>> sectors;
-        std::vector<uint64_t> table;
-        std::vector<uint8_t> inflated(opt.bigChunkSize);
-        size_t lastUsed = 0;
-        for (size_t pos = 0; pos < size;)
+        std::vector<uint64_t> sectorEnds;
+        std::vector<uint8_t> inflateBuffer(options.bigChunkSize);
+        size_t lastSectorSize = 0;
+        uint32_t maxUncompressedSectorSize = 0;
+        for (size_t inputOffset = 0; inputOffset < inputSize;)
         {
-            const size_t chunk = std::min<size_t>(opt.bigChunkSize, size - pos);
-            Sector sector = PackSector(data + pos, chunk, pos + chunk == size, opt, inflated);
-            pos += sector.input;
-            table.push_back(pos);
-            lastUsed = sector.used;
+            const size_t chunkSize = std::min<size_t>(options.bigChunkSize, inputSize - inputOffset);
+            Sector sector = PackSector(input + inputOffset, chunkSize, inputOffset + chunkSize == inputSize,
+                                       options, inflateBuffer);
+            inputOffset += sector.input;
+            sectorEnds.push_back(inputOffset);
+            maxUncompressedSectorSize = std::max(maxUncompressedSectorSize, static_cast<uint32_t>(sector.input));
+            lastSectorSize = sector.used;
             sectors.push_back(std::move(sector.bytes));
         }
 
-        const uint32_t nbSectors = static_cast<uint32_t>(sectors.size());
-        uint32_t maxSectorSpan = 0;
+        const uint32_t sectorCount = static_cast<uint32_t>(sectors.size());
+        const uint64_t lookupCount = (uint64_t(inputSize) + options.sectorSize - 1) / options.sectorSize;
+        std::vector<uint32_t> sectorLookup(static_cast<size_t>(lookupCount));
         {
-            uint64_t previous = 0;
-            for (uint64_t v : table)
+            uint32_t sectorIndex = 0;
+            for (uint64_t lookupIndex = 0; lookupIndex < lookupCount; ++lookupIndex)
             {
-                maxSectorSpan = std::max<uint32_t>(maxSectorSpan, static_cast<uint32_t>(v - previous));
-                previous = v;
-            }
-            if (maxSectorSpan == 0)
-                maxSectorSpan = opt.sectorSize;
-        }
-        const uint64_t nbUncompSectors = (uint64_t(size) + opt.sectorSize - 1) / opt.sectorSize;
-        std::vector<uint32_t> lookup(static_cast<size_t>(nbUncompSectors));
-        {
-            uint32_t s = 0;
-            for (uint64_t j = 0; j < nbUncompSectors; ++j)
-            {
-                const uint64_t lastByte = std::min<uint64_t>((j + 1) * opt.sectorSize, size) - 1;
-                while (s + 1 < nbSectors && table[s] <= lastByte)
-                    ++s;
-                lookup[static_cast<size_t>(j)] = s;
+                const uint64_t lastByte = std::min<uint64_t>((lookupIndex + 1) * options.sectorSize, inputSize) - 1;
+                while (sectorIndex + 1 < sectorCount && sectorEnds[sectorIndex] <= lastByte)
+                    ++sectorIndex;
+                sectorLookup[static_cast<size_t>(lookupIndex)] = sectorIndex;
             }
         }
 
-        const bool wide = !opt.bigEndian32 && opt.wideOffsets;
-        const size_t fixedHeader = wide ? 40 : 28;
-        const size_t entry = wide ? 8 : 4;
-        const size_t lookupEnd = fixedHeader + lookup.size() * 4;
-        const size_t tableStart = opt.lookupFirst ? (lookupEnd + entry - 1) / entry * entry : fixedHeader;
-        const size_t tablesSize = opt.lookupFirst
-                                      ? tableStart + size_t(nbSectors) * entry
-                                      : fixedHeader + size_t(nbSectors) * entry + lookup.size() * 4;
-        const uint64_t headerSize = ((tablesSize + opt.sectorSize - 1) / opt.sectorSize) * opt.sectorSize;
+        const bool bigEndian = options.wideBigEndian || options.bigEndian32;
+        const bool wideOffsets = options.wideBigEndian || (!bigEndian && options.wideOffsets);
+        const bool lookupFirst = options.wideBigEndian || options.lookupFirst;
+        const size_t fixedHeaderSize = wideOffsets ? 40 : 28;
+        const size_t sectorEndSize = wideOffsets ? 8 : 4;
+        const size_t lookupSize = sectorLookup.size() * sizeof(uint32_t);
+        const size_t sectorEndsOffset = lookupFirst ? BUDecompress::AlignTo(fixedHeaderSize + lookupSize, sectorEndSize)
+                                                    : fixedHeaderSize;
+        const size_t reservedSectorEnds =
+            options.wideBigEndian ? std::max(sectorLookup.size(), sectors.size()) : sectors.size();
+        const size_t tablesEndOffset = sectorEndsOffset + reservedSectorEnds * sectorEndSize +
+                                       (lookupFirst ? 0 : lookupSize);
+        const uint64_t headerSize = BUDecompress::AlignTo(tablesEndOffset, options.sectorSize);
 
-        const uint64_t compDataSize = nbSectors ? uint64_t(nbSectors - 1) * opt.sectorSize + lastUsed : 0;
+        const uint64_t compressedSize = sectorCount ? uint64_t(sectorCount - 1) * options.sectorSize + lastSectorSize : 0;
 
-        std::vector<uint8_t> out;
-        out.reserve(static_cast<size_t>(headerSize + uint64_t(nbSectors) * opt.sectorSize));
-        auto put32 = [&](uint32_t v) {
-            if (opt.bigEndian32)
-                out.insert(out.end(), { uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v) });
+        std::vector<uint8_t> container;
+        container.reserve(static_cast<size_t>(headerSize + uint64_t(sectorCount) * options.sectorSize));
+        auto writeU32 = [&](uint32_t value) {
+            if (bigEndian)
+                container.insert(container.end(),
+                                 {uint8_t(value >> 24), uint8_t(value >> 16), uint8_t(value >> 8), uint8_t(value)});
             else
-                out.insert(out.end(), { uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24) });
+                container.insert(container.end(),
+                                 {uint8_t(value), uint8_t(value >> 8), uint8_t(value >> 16), uint8_t(value >> 24)});
         };
-        auto put64le = [&](uint64_t v) {
-            for (int i = 0; i < 8; ++i)
-                out.push_back(uint8_t(v >> (8 * i)));
+        auto writeU64 = [&](uint64_t value) {
+            const auto high = static_cast<uint32_t>(value >> 32);
+            const auto low = static_cast<uint32_t>(value);
+            writeU32(bigEndian ? high : low);
+            writeU32(bigEndian ? low : high);
         };
 
-        put32(BUDecompress::kMagic);
-        put32(opt.sectorSize);
-        put32(static_cast<uint32_t>(headerSize));
-        put32(maxSectorSpan);
-        if (!wide)
+        writeU32(BUDecompress::kMagic);
+        writeU32(options.sectorSize);
+        writeU32(static_cast<uint32_t>(headerSize));
+        writeU32(sectorCount ? maxUncompressedSectorSize : options.sectorSize);
+        if (!wideOffsets)
         {
-            put32(nbSectors);
-            put32(static_cast<uint32_t>(compDataSize));
-            put32(static_cast<uint32_t>(size));
+            writeU32(sectorCount);
+            writeU32(static_cast<uint32_t>(compressedSize));
+            writeU32(static_cast<uint32_t>(inputSize));
         }
         else
         {
-            put64le(compDataSize);
-            put64le(size);
-            put32(nbSectors);
-            put32(0);
+            writeU64(compressedSize);
+            writeU64(inputSize);
+            writeU32(sectorCount);
+            writeU32(0);
         }
-        auto putTable = [&] {
-            for (uint64_t value : table)
-                if (wide)
-                    put64le(value);
+        auto writeSectorEnds = [&] {
+            for (uint64_t value : sectorEnds)
+                if (wideOffsets)
+                    writeU64(value);
                 else
-                    put32(static_cast<uint32_t>(value));
+                    writeU32(static_cast<uint32_t>(value));
         };
-        if (opt.lookupFirst)
+        if (lookupFirst)
         {
-            for (uint32_t value : lookup)
-                put32(value);
-            out.resize(tableStart, 0xAA);
-            putTable();
+            for (uint32_t value : sectorLookup)
+                writeU32(value);
+            container.resize(sectorEndsOffset, 0xAA);
+            writeSectorEnds();
         }
         else
         {
-            putTable();
-            for (uint32_t value : lookup)
-                put32(value);
+            writeSectorEnds();
+            for (uint32_t value : sectorLookup)
+                writeU32(value);
         }
-        out.resize(static_cast<size_t>(headerSize), 0);
-        for (const auto& s : sectors)
-            out.insert(out.end(), s.begin(), s.end());
-        return out;
+        container.resize(tablesEndOffset, 0);
+        container.resize(static_cast<size_t>(headerSize), options.wideBigEndian ? 0xAA : 0);
+        if (options.wideBigEndian && !sectors.empty())
+            std::fill(sectors.back().begin() + lastSectorSize, sectors.back().end(), kChunkPadding);
+        for (const auto& sectorBytes : sectors)
+            container.insert(container.end(), sectorBytes.begin(), sectorBytes.end());
+        return container;
     }
 
     static std::vector<uint8_t> Compress(const std::vector<uint8_t>& data, const Options& opt = Options())

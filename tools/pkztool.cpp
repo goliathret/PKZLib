@@ -63,9 +63,9 @@ namespace
             BUDecompress d;
             d.ParseHeader(bytes.data(), bytes.size());
             const auto& h = d.mCompHeader;
-            std::printf("BUCompress container (%s): sector 0x%X, header 0x%X, bigChunk 0x%X, %u compressed sectors, "
+            std::printf("BUCompress container (%u-bit %s-endian): sector 0x%X, header 0x%X, bigChunk 0x%X, %u compressed sectors, "
                         "compressed %llu, uncompressed %llu (%.2f:1)\n",
-                        d.mbBigEndian32 ? "32-bit big-endian" : "64-bit little-endian", h.uiSectorSize,
+                        h.wideOffsets ? 64u : 32u, h.bigEndian ? "big" : "little", h.uiSectorSize,
                         h.uiTotalHeaderSize, h.uiBigChunkSize, h.uiNbSectorsCompData,
                         static_cast<unsigned long long>(h.uiCompDataSize),
                         static_cast<unsigned long long>(h.uiUncompFileSize),

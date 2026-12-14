@@ -95,6 +95,7 @@ namespace
         }
         render.AddChild(std::move(world));
         auto objects = CMChunk::Leaf(RenderOctree_Obj, 13, std::vector<uint8_t>(104));
+        Put32(objects, 20, 0x00010000);
         Put32(objects, 48, 0x00010000);
         Put32(objects, 60, 3);
         Put32(objects, 64, 0x00030C08);
@@ -162,6 +163,24 @@ namespace
               "Truncated object mesh accepted");
     }
 
+    void MultiLodObjectTests()
+    {
+        auto package = Fixture();
+        auto& render = *package.rootChunks[0].children[0].FindChild(Env_Render);
+        auto& objects = *render.FindChild(RenderOctree_Obj);
+        const auto singleLod = objects.data;
+        objects.data.insert(objects.data.begin() + 60, 16, 0);
+        Put32(objects, 20, 0x00020000);
+        Put32(objects, 64, 0x00010000);
+        objects.data.insert(objects.data.end(), singleLod.begin() + 60, singleLod.end());
+        const auto secondOffset = objects.data.size();
+        objects.data.insert(objects.data.end(), singleLod.begin(), singleLod.end());
+        const auto environment = RZEnvironment::Load(package, Header(package));
+        Check(environment.parts.size() == 4 && environment.parts[2].primitives.size() == 1 &&
+                  environment.parts[3].objectOffset == secondOffset,
+              "Object records should skip lower LOD meshes and retain offsets for placement");
+    }
+
     void ReferenceTests()
     {
         auto package = Fixture();
@@ -187,6 +206,7 @@ int main()
     try
     {
         DecodeTests();
+        MultiLodObjectTests();
         ReferenceTests();
     }
     catch (const std::exception& error)

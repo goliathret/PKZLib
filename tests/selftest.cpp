@@ -97,13 +97,14 @@ namespace
         std::vector<uint8_t> data(300000);
         for (size_t i = 0; i < data.size(); ++i)
             data[i] = static_cast<uint8_t>((i * 7) ^ (i >> 5));
-        for (int format = 0; format < 4; ++format)
+        for (int format = 0; format < 5; ++format)
         {
-            const bool be32 = format == 0;
+            const bool bigEndian = format == 0 || format == 4;
             BUCompress::Options opt;
-            opt.bigEndian32 = be32;
+            opt.bigEndian32 = bigEndian;
             opt.wideOffsets = format >= 2;
-            opt.lookupFirst = format == 3;
+            opt.lookupFirst = format == 3 || format == 4;
+            opt.wideBigEndian = format == 4;
             const std::vector<uint8_t> packed = BUCompress::Compress(data, opt);
             Check(BUDecompress::IsCompressed(packed.data(), packed.size()), "container magic recognised");
             BUDecompress d;
@@ -112,7 +113,7 @@ namespace
             Check(d.mLookup.size() == (data.size() + 0x7FFF) / 0x8000, "lookup table has one entry per 32K sector");
             const std::vector<uint8_t> back = BUDecompress::Decompress(packed);
             Check(back == data, "container table variants round-trip");
-            Check(d.mCompHeader.bigEndian == be32 && d.mCompHeader.wideOffsets == (!be32 && opt.wideOffsets) &&
+            Check(d.mCompHeader.bigEndian == bigEndian && d.mCompHeader.wideOffsets == opt.wideOffsets &&
                 d.mCompHeader.lookupFirst == opt.lookupFirst, "container table format is retained");
 
             bool lookupOk = true;
@@ -124,6 +125,31 @@ namespace
                     lookupOk = false;
             }
             Check(lookupOk, "lookup names the sector holding each uncompressed sector's end");
+        }
+
+        {
+            std::vector<uint8_t> flat(10 * 1024 * 1024, 0x12);
+            BUCompress::Options opt;
+            opt.sectorSize = 1024;
+            opt.bigChunkSize = 128 * 1024;
+            opt.wideBigEndian = true;
+            const auto packed = BUCompress::Compress(flat, opt);
+            const auto* file = packed.data();
+            const size_t lookupCount = flat.size() / opt.sectorSize;
+            const size_t table = 40 + 4 * lookupCount;
+            const size_t reservedEnd = table + 8 * lookupCount;
+            const uint32_t sectorCount = BUDecompress::ReadU32(file + 32, true);
+            const uint32_t headerSize = BUDecompress::ReadU32(file + 8, true);
+            Check(BUDecompress::ReadU64(file + 24, true) == flat.size() &&
+                      BUDecompress::ReadU32(file + 40, true) == 0 &&
+                      BUDecompress::ReadU64(file + table, true) == opt.bigChunkSize,
+                  "TASM2 stores a big-endian lookup followed by 64-bit sector endpoints");
+            Check(table + 8 * sectorCount < reservedEnd &&
+                      headerSize == (reservedEnd + 1023) / 1024 * 1024 &&
+                      packed[table + 8 * sectorCount] == 0 && packed[reservedEnd] == 0xAA &&
+                      packed.back() == BUCompress::kChunkPadding,
+                  "TASM2 reserves and pads its sector table and aligns the compressed payload");
+            Check(BUDecompress::Decompress(packed) == flat, "TASM2 Xbox 360 wide sectors round-trip");
         }
 
         {

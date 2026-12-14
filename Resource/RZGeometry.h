@@ -63,8 +63,9 @@ public:
                 continue;
             if (chunk.isLittleEndian != pkg.isLittleEndian)
                 throw std::runtime_error("RZGeometry: mesh descriptor has inconsistent byte order");
-            if (!lod.inlined && chunk.version != kMeshVersionEOT &&
-                !(pkg.isLittleEndian && chunk.version == PKZFormat::kMeshVersionWithMaterialList))
+            const auto platformMeshVersion = pkg.isLittleEndian ? PKZFormat::kMeshVersionWithMaterialList
+                                                                : PKZFormat::TASM2::Xbox360::kMeshVersion;
+            if (!lod.inlined && chunk.version != kMeshVersionEOT && chunk.version != platformMeshVersion)
                 throw std::runtime_error("RZGeometry: unsupported Geo_GeomMesh version " + std::to_string(chunk.version) +
                                          " for this platform");
             const MeshDescriptor descriptor = MeshDescriptor::Parse(chunk);
@@ -211,25 +212,25 @@ private:
         {
             if (chunk.data.size() < PKZFormat::kMeshDescriptorSize)
                 throw std::runtime_error("RZGeometry: invalid mesh descriptor");
-            size_t at = 0;
-            MeshDescriptor d;
-            d.material = chunk.Read<uint32_t>(at);
-            d.vertexOffset = chunk.Read<uint32_t>(at);
-            d.stride = chunk.Read<uint32_t>(at);
-            d.vertexFormat = chunk.Read<uint32_t>(at);
-            d.vertexCount = chunk.Read<uint32_t>(at);
-            d.indexOffset = chunk.Read<uint32_t>(at);
-            d.indexCount = chunk.Read<uint32_t>(at);
-            if (chunk.version == PKZFormat::kMeshVersionWithMaterialList)
+            size_t fieldOffset = 0;
+            MeshDescriptor descriptor;
+            descriptor.material = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.vertexOffset = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.stride = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.vertexFormat = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.vertexCount = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.indexOffset = chunk.Read<uint32_t>(fieldOffset);
+            descriptor.indexCount = chunk.Read<uint32_t>(fieldOffset);
+            if (PKZFormat::HasMeshMaterialList(chunk.version, chunk.isLittleEndian))
             {
-                const uint32_t count = d.material;
-                if (!count || count > chunk.data.size() - PKZFormat::kMeshDescriptorSize)
+                const uint32_t materialCount = descriptor.material;
+                if (!materialCount || materialCount > chunk.data.size() - PKZFormat::kMeshDescriptorSize)
                     throw std::runtime_error("RZGeometry: invalid mesh material list");
-                d.material = chunk.data[PKZFormat::kMeshDescriptorSize];
+                descriptor.material = chunk.data[PKZFormat::kMeshDescriptorSize];
             }
-            if (!d.vertexCount || !d.indexCount || !d.stride)
+            if (!descriptor.vertexCount || !descriptor.indexCount || !descriptor.stride)
                 throw std::runtime_error("RZGeometry: invalid mesh descriptor");
-            return d;
+            return descriptor;
         }
     };
 
@@ -484,6 +485,9 @@ private:
 
     static Layout DeclaredLayout(const CMChunkMaterialInfo& material, const MeshDescriptor& descriptor)
     {
+        if (material.source && !material.source->isLittleEndian &&
+            material.source->version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion)
+            return LegacyLayout(descriptor.vertexFormat);
         const auto pc = material.source && material.source->isLittleEndian
                             ? CMChunkMaterialInfo::PCDeclaration(descriptor.vertexFormat, material.source->version != 41)
                             : CMChunkMaterialInfo::VertexDeclaration{};
