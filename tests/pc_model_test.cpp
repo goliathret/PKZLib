@@ -40,6 +40,24 @@ namespace
             Put32(chunk, stageAt + c * 4, 0x3F800000);
         return chunk;
     }
+
+    void Xbox360BaseSampler()
+    {
+        constexpr size_t stageOffset = 280;
+        constexpr size_t samplerOffset = stageOffset + 44;
+        constexpr size_t samplerSize = 152;
+        auto chunk = CMChunk::Leaf(Geo_MaterialInfo, 16, std::vector<uint8_t>(samplerOffset + 2 * samplerSize));
+        chunk.data[112] = 1;
+        chunk.data[113] = 2;
+        chunk.data[stageOffset + 36] = 4;
+        chunk.data[stageOffset + 37] = 1;
+        chunk.data[samplerOffset + 131] = 123;
+        chunk.data[samplerOffset + samplerSize + 131] = 124;
+        const auto material = CMChunkMaterialInfo::Parse(chunk);
+        Check(material.stages.at(0).sampler == 1 && material.textureCRC == 124,
+              "TASM2 Xbox 360 read the byte before the stage sampler or picked the first slot");
+    }
+
     PKPackage Model(uint16_t materialVersion)
     {
         const bool sd = materialVersion == 41;
@@ -146,6 +164,6 @@ namespace
 }
 int main()
 {
-    try { Models(); std::puts("PASS: PC models, materials, UVs and skin mappings"); }
+    try { Models(); Xbox360BaseSampler(); std::puts("PASS: PC models and Xbox 360 material samplers"); }
     catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); return 1; }
 }
