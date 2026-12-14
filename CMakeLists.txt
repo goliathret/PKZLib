@@ -58,7 +58,7 @@ target_link_libraries(pkzlib_animation PRIVATE zlibstatic)
 
 add_library(pkzlib_resources STATIC
     Resource/Audio/PC.cpp
-    Geo/MaterialPC.cpp
+    Geo/MaterialLayers.cpp
     Resource/RZEnvironment.cpp
     Resource/TextureUsage.cpp)
 target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

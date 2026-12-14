@@ -56,8 +56,8 @@ RZEnvironment RZEnvironment::Load(const PKPackage& package, const CMChunkResourc
 
 void RZEnvironment::ReadWorld(const CMChunk& chunk)
 {
-    constexpr size_t recordSize = 72;
-    if (chunk.version != 7 || chunk.data.size() % recordSize)
+    constexpr size_t recordSize = PKZFormat::EOT::Xbox360::kWorldPrimitiveSize;
+    if (chunk.version != PKZFormat::EOT::Xbox360::kWorldPrimitiveVersion || chunk.data.size() % recordSize)
         throw std::runtime_error("RZEnvironment: unsupported world primitive table version/layout");
     std::unordered_map<uint64_t, size_t> groups;
     for (size_t offset = 0; offset < chunk.data.size(); offset += recordSize)

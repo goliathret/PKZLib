@@ -10,6 +10,7 @@
 
 #include "../BaseUtils/BUAABB.h"
 #include "../BaseUtils/BUCRC.h"
+#include "../Formats/ChunkLayouts.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/CMChunk.h"
 #include "../Package/PKPackage.h"
@@ -18,7 +19,7 @@
 class RZGeometry
 {
 public:
-    static constexpr uint16_t kMeshVersionEOT = 8;
+    static constexpr uint16_t kMeshVersionEOT = PKZFormat::EOT::Xbox360::kMeshVersion;
     static constexpr uint32_t kMaxMeshVertices = 1000000;
     static constexpr uint32_t kMaxMeshIndices = 6000000;
 
@@ -62,7 +63,8 @@ public:
                 continue;
             if (chunk.isLittleEndian != pkg.isLittleEndian)
                 throw std::runtime_error("RZGeometry: mesh descriptor has inconsistent byte order");
-            if (!lod.inlined && chunk.version != kMeshVersionEOT && !(pkg.isLittleEndian && chunk.version == 10))
+            if (!lod.inlined && chunk.version != kMeshVersionEOT &&
+                !(pkg.isLittleEndian && chunk.version == PKZFormat::kMeshVersionWithMaterialList))
                 throw std::runtime_error("RZGeometry: unsupported Geo_GeomMesh version " + std::to_string(chunk.version) +
                                          " for this platform");
             const MeshDescriptor descriptor = MeshDescriptor::Parse(chunk);
@@ -207,7 +209,7 @@ private:
 
         static MeshDescriptor Parse(const CMChunk& chunk)
         {
-            if (chunk.data.size() < 48)
+            if (chunk.data.size() < PKZFormat::kMeshDescriptorSize)
                 throw std::runtime_error("RZGeometry: invalid mesh descriptor");
             size_t at = 0;
             MeshDescriptor d;
@@ -218,12 +220,12 @@ private:
             d.vertexCount = chunk.Read<uint32_t>(at);
             d.indexOffset = chunk.Read<uint32_t>(at);
             d.indexCount = chunk.Read<uint32_t>(at);
-            if (chunk.version == 10)
+            if (chunk.version == PKZFormat::kMeshVersionWithMaterialList)
             {
                 const uint32_t count = d.material;
-                if (!count || count > chunk.data.size() - 48)
+                if (!count || count > chunk.data.size() - PKZFormat::kMeshDescriptorSize)
                     throw std::runtime_error("RZGeometry: invalid mesh material list");
-                d.material = chunk.data[48];
+                d.material = chunk.data[PKZFormat::kMeshDescriptorSize];
             }
             if (!d.vertexCount || !d.indexCount || !d.stride)
                 throw std::runtime_error("RZGeometry: invalid mesh descriptor");

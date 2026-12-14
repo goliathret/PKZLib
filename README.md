@@ -25,12 +25,33 @@ out/pkzlib_selftest
 
 Consumers link the `pkzlib` INTERFACE target.
 
+## Title and platform layouts
+
+Binary layout definitions live in `Formats/<title>/<platform>.h`, such as
+`Formats/EOT/Xbox360.h` and `Formats/TASM2/PC.h`. Keep offsets, record sizes,
+and chunk versions in the corresponding header. Shared layout structs belong
+in `Formats/`. Readers in `Package/`, `Resource/`, and `Geo/` can use the
+same struct to decode compatible layouts. Select the layout from the relevant
+chunk ID, version, and byte order. Use title metadata when those fields are
+ambiguous. Keep typed chunk reads so the compiler's struct layout cannot affect
+the on-disk format.
+
+| Title directory | Platform coverage planned |
+| --- | --- |
+| `SD` | Wii, Xbox 360, PS3, PC |
+| `EOT` | Wii, Xbox 360, PS3 |
+| `TASM` | Wii, Xbox 360, PS3, PC, Wii U, Vita |
+| `TASM2` | Xbox 360, Wii U, PC, PS3, PS4, Xbox One |
+
+Add a platform header when a verified layout needs it. This table tracks the
+intended coverage of the repository.
+
 ## Schema-driven field dumps (Heavy beta)
 
 `tools/pkzfields.py` walks a raw `.pak` chunk tree and decodes leaf payloads
 with composable XML schemas. Engine-wide layouts live in
-`schemas/goliath.xml`; title-specific layouts stay in separate files instead
-of entering the C++ parser.
+`schemas/goliath.xml`. Title-specific fields for the dump tools live in the
+corresponding XML schema.
 
 ```sh
 # Decode common package/resource fields.

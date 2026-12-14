@@ -7,12 +7,13 @@
 #include <string>
 #include <vector>
 
+#include "../Formats/EOT/Xbox360.h"
 #include "../Package/CMChunk.h"
 
 class CMChunkMaterialInfo
 {
 public:
-    static constexpr uint16_t kVersionEOT = 64; // Need to Separate this at some point
+    static constexpr uint16_t kVersionEOT = PKZFormat::EOT::Xbox360::kMaterialVersion;
     static constexpr size_t kHeaderSize = 244;
     static constexpr size_t kSamplerSize = 140;
     static constexpr size_t kStageSize = 32;
