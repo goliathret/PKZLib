@@ -122,6 +122,47 @@ namespace
         package.rootChunks.push_back(std::move(post));
         return package;
     }
+    void Xbox360PackedUVs()
+    {
+        auto package = Model(13);
+        package.isLittleEndian = false;
+        auto& resource = package.rootChunks.front();
+        auto& post = package.rootChunks.back();
+        resource.children[0] = CMChunkResourceHeader::Build(77, 3, 31, 0, post.offset, 0, "model");
+        post.children[0] = resource.children[0];
+        auto& material = *post.FindChild(Geo_MaterialInfo);
+        material.version = 16;
+        material.isLittleEndian = false;
+
+        auto& descriptor = *post.FindChild(Geo_GeomLOD)->FindChild(Geo_GeomMesh);
+        descriptor = CMChunk::Leaf(Geo_GeomMesh, 9, {});
+        for (uint32_t word : {1u, 0u, 24u, 0x627u, 3u, 0u, 3u, 0u, ~0u, 0u, 4u, 0u, 0u})
+            descriptor.Append(word);
+
+        auto& buffers = post.children.back();
+        auto& vertices = *buffers.FindChild(GenSub_VertexList);
+        vertices = CMChunk::Leaf(GenSub_VertexList, 2, {});
+        for (size_t vertex = 0; vertex < 3; ++vertex)
+        {
+            for (float position : {float(vertex == 1), float(vertex == 2), 0.f})
+                vertices.Append(position);
+            vertices.Append<uint32_t>(0x7FC00000);
+            vertices.Append<uint32_t>(0);
+            vertices.Append<uint16_t>(vertex == 1 ? 0x3C00 : 0x398C);
+            vertices.Append<uint16_t>(vertex == 2 ? 0x3800 : 0x38BC);
+        }
+        auto& indices = *buffers.FindChild(GenSub_IndexList);
+        indices = CMChunk::Leaf(GenSub_IndexList, 2, {});
+        for (uint16_t index : {0, 2, 1})
+            indices.Append(index);
+
+        const auto geometry = RZGeometry::Load(package, CMChunkResourceHeader(resource.children[0]));
+        const auto& mesh = geometry.meshes.at(0);
+        Check(mesh.hasUV && !mesh.integerUV && mesh.texcoords[0] == 0.693359375f &&
+                  mesh.texcoords[1] == 0.591796875f && mesh.texcoords[2] == 1.f && mesh.texcoords[5] == .5f,
+              "TASM2 Xbox 360 model UVs must be decoded as half floats");
+    }
+
     void Models()
     {
         for (uint16_t version : {41, 9, 13})
@@ -164,6 +205,12 @@ namespace
 }
 int main()
 {
-    try { Models(); Xbox360BaseSampler(); std::puts("PASS: PC models and Xbox 360 material samplers"); }
+    try
+    {
+        Models();
+        Xbox360BaseSampler();
+        Xbox360PackedUVs();
+        std::puts("PASS: PC models and TASM2 Xbox 360 material samplers and UVs");
+    }
     catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); return 1; }
 }

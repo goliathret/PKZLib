@@ -487,7 +487,12 @@ private:
     {
         if (material.source && !material.source->isLittleEndian &&
             material.source->version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion)
-            return LegacyLayout(descriptor.vertexFormat);
+        {
+            auto layout = LegacyLayout(descriptor.vertexFormat);
+            if (descriptor.vertexFormat & PKZFormat::TASM2::Xbox360::kPackedVertexUVs)
+                layout.uvType = VertexElement::kFormat_16_16_FLOAT;
+            return layout;
+        }
         const auto pc = material.source && material.source->isLittleEndian
                             ? CMChunkMaterialInfo::PCDeclaration(descriptor.vertexFormat, material.source->version != 41)
                             : CMChunkMaterialInfo::VertexDeclaration{};

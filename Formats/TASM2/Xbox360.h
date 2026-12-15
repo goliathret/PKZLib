@@ -6,6 +6,7 @@ namespace PKZFormat::TASM2::Xbox360
 {
     inline constexpr LayeredMaterialLayout kMaterialLayout{16, 280, 44, 152, 112, 113, 64, 37, false, false, 0, 128};
     inline constexpr uint16_t kMeshVersion = 9;
+    inline constexpr uint32_t kPackedVertexUVs = 0x200;
     inline constexpr uint16_t kTextureDataVersion = 9;
     inline constexpr uint16_t kTextureMetadataVersion = 7;
     inline constexpr size_t kTextureDataPrefixSize = 24;
