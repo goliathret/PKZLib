@@ -123,28 +123,32 @@ namespace
     }
 }
 
-void RZAudioSample::ReadWwiseData(const PKPackage& package, const CMChunk& mediaChunk)
+void RZAudioSample::ReadWwiseData(const PKPackage& package, const CMChunk& mediaChunk, size_t offset, size_t length)
 {
     const auto& mediaBytes = mediaChunk.data;
-    if (mediaBytes.size() < 12 || std::memcmp(mediaBytes.data(), "RIFX", 4) ||
-        std::memcmp(mediaBytes.data() + 8, "WAVE", 4))
+    if (offset > mediaBytes.size() || length > mediaBytes.size() - offset || length < 12 ||
+        std::memcmp(mediaBytes.data() + offset, "RIFX", 4) ||
+        std::memcmp(mediaBytes.data() + offset + 8, "WAVE", 4))
         throw std::runtime_error("RZAudioSample: unsupported Xbox 360 Wwise media format");
 
-    for (size_t chunkOffset = 12; mediaBytes.size() - chunkOffset >= 8;)
+    const size_t end = offset + length;
+    for (size_t chunkOffset = offset + 12; end - chunkOffset >= 8;)
     {
         const auto* chunkTag = mediaBytes.data() + chunkOffset;
         chunkOffset += 4;
         const auto payloadSize = mediaChunk.Read<uint32_t>(chunkOffset);
         if (std::memcmp(chunkTag, "data", 4) == 0)
         {
-            if (payloadSize > mediaBytes.size() - chunkOffset)
+            if (payloadSize <= end - chunkOffset)
+                AssignData(mediaChunk, chunkOffset, payloadSize);
+            else if (mediaChunk.GetMaskedID() == WwiseMediaData)
                 data = ReadStreamedSample(package, mediaChunk, chunkOffset, payloadSize);
             else
-                AssignData(mediaChunk, chunkOffset, payloadSize);
+                throw std::runtime_error("RZAudioSample: truncated embedded Wwise audio payload");
             return;
         }
         const uint64_t paddedSize = uint64_t(payloadSize) + (payloadSize & 1);
-        if (paddedSize > mediaBytes.size() - chunkOffset)
+        if (paddedSize > end - chunkOffset)
             throw std::runtime_error("RZAudioSample: truncated Wwise chunk");
         if (std::memcmp(chunkTag, "fmt ", 4) == 0)
         {

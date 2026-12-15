@@ -51,6 +51,7 @@ add_library(pkzlib_animation STATIC
     Resource/AnimationTypes.cpp
     Resource/RZHierarchy.cpp
     Resource/RZHAnim.cpp
+    Resource/RZCutscene.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pkzlib_animation PUBLIC cxx_std_17)
@@ -60,11 +61,15 @@ add_library(pkzlib_resources STATIC
     Resource/Audio/PC.cpp
     Resource/Audio/Wwise.cpp
     Geo/MaterialLayers.cpp
+    Resource/RZEffects.cpp
     Resource/RZEnvironment.cpp
+    Resource/RZParamGraph.cpp
+    Resource/ResourceLookup.cpp
     Resource/TextureUsage.cpp)
 target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pkzlib_resources PUBLIC cxx_std_17)
 target_link_libraries(pkzlib_resources PRIVATE zlibstatic)
+target_link_libraries(pkzlib_animation PRIVATE pkzlib_resources)
 
 add_library(pkzlib INTERFACE)
 target_include_directories(pkzlib INTERFACE

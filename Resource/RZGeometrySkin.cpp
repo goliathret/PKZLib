@@ -1,4 +1,5 @@
 #include "RZGeometrySkin.h"
+#include "detail/AnimationReader.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -35,13 +36,31 @@ BUMatrix NormalMatrix(const BUMatrix& m)
 }
 } // namespace
 RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResourceHeader& header,
-                                    const RZGeometry& geometry)
+                                    const RZGeometry& geometry, bool loadMorphs)
 {
     const auto lod = RZGeometry::SelectLod(package, header, false);
     const auto* descriptors = lod.descriptors;
     const auto* vertices = lod.vertices;
     const auto* post = package.FindRootAtOffset(header.GetDataOffset());
     const auto* boneTable = post ? post->FindChild(Geo_BoneToSkinningBoneTable) : nullptr;
+    std::vector<uint32_t> morphCRCs;
+    if (loadMorphs && lod.morphs && lod.morphs->HasWideLength() && !lod.morphs->isLittleEndian)
+    {
+        const auto* table = post ? post->FindChild(Geo_MorphCRC) : nullptr;
+        if (!table || table->version != 1 || table->data.size() % 8 || table->data.size() / 8 > 255)
+            throw std::runtime_error("Invalid geometry morph CRC table.");
+        morphCRCs.resize(table->data.size() / 8);
+        std::vector<bool> assigned(morphCRCs.size());
+        pkzlib::animation_detail::Reader reader(table->data, false);
+        for (size_t i = 0; i < morphCRCs.size(); ++i)
+        {
+            const uint32_t crc = reader.U32(), index = reader.U32();
+            if (index >= morphCRCs.size() || assigned[index])
+                throw std::runtime_error("Invalid geometry morph CRC mapping.");
+            morphCRCs[index] = crc;
+            assigned[index] = true;
+        }
+    }
     std::vector<uint32_t> skinToBone;
     if (boneTable)
     {
@@ -174,6 +193,11 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
             for (float& w : skin[vertexIndex].weights)
                 w /= weightSum;
         }
+        if (!morphCRCs.empty())
+        {
+            const auto offset = U32(meshChunk, PKZFormat::TASM2::Xbox360::kMeshMorphTableOffset);
+            result.morphTargets.push_back(LoadMorphs(*lod.morphs, offset, vertexCount, morphCRCs));
+        }
         result.meshes.push_back(std::move(skin));
         ++meshIndex;
     }
@@ -181,6 +205,42 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
         throw std::runtime_error("Skin mesh count mismatch.");
     return result;
 }
+
+std::vector<RZGeometrySkin::MorphTarget> RZGeometrySkin::LoadMorphs(const CMChunk& chunk, size_t tableOffset,
+                                                                 size_t vertexCount, const std::vector<uint32_t>& crcs)
+{
+    std::vector<MorphTarget> result;
+    if (tableOffset == UINT32_MAX)
+        return result;
+    if (chunk.version != 4)
+        throw std::runtime_error("Unsupported geometry morph data.");
+    pkzlib::animation_detail::Reader table(chunk.data, false);
+    table.at = tableOffset;
+    table.Require(crcs.size() * 4);
+    for (uint32_t crc : crcs)
+    {
+        const uint32_t offset = table.U32();
+        if (offset == UINT32_MAX)
+            continue;
+        pkzlib::animation_detail::Reader data(chunk.data, false);
+        data.at = offset;
+        MorphTarget target{crc, {}};
+        for (uint32_t start = data.U32(); start != UINT32_MAX; start = data.U32())
+        {
+            const uint32_t count = data.U32();
+            if (start > vertexCount || !count || count > vertexCount - start || count > (data.limit - data.at) / 12)
+                throw std::runtime_error("Geometry morph run exceeds its mesh.");
+            MorphRun run{start, {}};
+            run.deltas.reserve(count);
+            for (uint32_t i = 0; i < count; ++i)
+                run.deltas.push_back({data.F32(), data.F32(), data.F32()});
+            target.runs.push_back(std::move(run));
+        }
+        result.push_back(std::move(target));
+    }
+    return result;
+}
+
 void RZGeometrySkin::Validate(const RZHierarchy& skeleton) const
 {
     if (requiredBoneCount > skeleton.bones.size())
@@ -188,7 +248,7 @@ void RZGeometrySkin::Validate(const RZHierarchy& skeleton) const
 }
 
 void RZGeometrySkin::Apply(const RZHierarchy& skeleton, const std::vector<BUMatrix>& world,
-                           const RZGeometry& original, RZGeometry& output) const
+                           const RZGeometry& original, RZGeometry& output, const RZMorphWeights& morphWeights) const
 {
     if (world.size() != skeleton.bones.size() || meshes.size() != original.meshes.size() ||
         meshes.size() != output.meshes.size())
@@ -207,10 +267,25 @@ void RZGeometrySkin::Apply(const RZHierarchy& skeleton, const std::vector<BUMatr
             target.positions.size() != source.positions.size() ||
             target.normals.size() != source.normals.size())
             throw std::runtime_error("Skin vertex count mismatch.");
+        std::vector<BUVector3> offsets;
+        if (!morphWeights.empty() && !morphTargets.empty())
+            for (const auto& morph : morphTargets[m])
+            {
+                const auto weight = std::find_if(morphWeights.begin(), morphWeights.end(),
+                    [&](const auto& entry) { return entry.first == morph.crc; });
+                if (weight == morphWeights.end())
+                    continue;
+                if (offsets.empty())
+                    offsets.resize(source.VertexCount(), {0, 0, 0});
+                for (const auto& run : morph.runs)
+                    for (size_t i = 0; i < run.deltas.size(); ++i)
+                        offsets[run.start + i] += run.deltas[i] * weight->second;
+            }
         for (size_t v = 0; v < meshes[m].size(); ++v)
         {
-            const BUVector3 point(source.positions[v * 3], source.positions[v * 3 + 1],
-                                  source.positions[v * 3 + 2]);
+            BUVector3 point(source.positions[v * 3], source.positions[v * 3 + 1], source.positions[v * 3 + 2]);
+            if (!offsets.empty())
+                point += offsets[v];
             const BUVector3 normal(source.normals[v * 3], source.normals[v * 3 + 1],
                                    source.normals[v * 3 + 2]);
             BUVector3 p(0, 0, 0), n(0, 0, 0);

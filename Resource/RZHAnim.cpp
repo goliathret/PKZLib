@@ -1,5 +1,6 @@
 #include "RZHAnim.h"
 #include "detail/AnimationReader.h"
+#include "../Formats/TASM2/Xbox360.h"
 #include <algorithm>
 #include <functional>
 #include <unordered_map>
@@ -163,13 +164,14 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
         if (flags & 2)
         {
             const uint32_t root = r.U32();
-            if (root & ~(little ? 0x87Fu : 0x7Fu))
+            const uint32_t vectorFlags = chunk.version == 3 ? 0x7FFu : 0x7Fu;
+            const uint32_t extraWord = (little || chunk.version == 3) ? 0x800u : 0;
+            if (root & ~(vectorFlags | extraWord))
                 throw std::runtime_error("Unknown animation root-motion flags.");
-            // PC tracks can include another root word.
             if (root & 0x800)
                 r.Skip(4);
-            for (int bit = 0; bit < 7; ++bit)
-                if (root & (1u << bit))
+            for (uint32_t bit = 1; bit <= vectorFlags; bit <<= 1)
+                if (root & bit)
                     r.Skip(12);
         }
         for (uint16_t i = 0; i < count; ++i)
@@ -197,7 +199,22 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
             ReadChannel(r, track.rotation, bits, ChannelKind::Rotation, time, clip.info.interval, byteRange);
         }
         r.Align(4);
-        if (!morphs && r.at != end)
+        if (morphs && !clip.morphTracks.empty() && chunk.version == 3 && chunk.HasWideLength() && !little)
+        {
+            constexpr float unit = PKZFormat::TASM2::Xbox360::CutsceneLayout::kMorphWeightUnit;
+            for (uint8_t i = 0; i < morphs; ++i)
+            {
+                const uint8_t index = r.U8(), frames = r.U8();
+                const float from = (r.U8() - unit) / unit, to = (r.U8() - unit) / unit;
+                if (index >= clip.morphTracks.size())
+                    throw std::runtime_error("Cutscene morph track index is out of range.");
+                clip.morphTracks[index].weights.push_back({time, time + frames * clip.info.interval,
+                                                          {from, 0, 0, 0}, {to, 0, 0, 0}, frames != 0});
+            }
+            if (r.at != end)
+                throw std::runtime_error("Cutscene morph keys do not match the frame size.");
+        }
+        else if (!morphs && r.at != end)
             throw std::runtime_error("Animation frame size does not match its tracks.");
         r.at = end;
         if (r.at <= begin)
@@ -259,7 +276,24 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
             clip.tracks[index].boneCRC = crc;
         }
     }
-    if (mode == LoadMode::Metadata)
+    if (mode == LoadMode::Cutscene && clip.info.morphCount)
+    {
+        const auto* morphs = Find(*post, HAnim_MorphCRC);
+        if (!morphs || morphs->data.size() % 8 || morphs->data.size() / 8 != clip.info.morphCount ||
+            clip.info.morphCount > 255)
+            throw std::runtime_error("Cutscene morph CRC table is missing or truncated.");
+        clip.morphTracks.resize(clip.info.morphCount);
+        Reader table(morphs->data, package.isLittleEndian);
+        std::unordered_set<uint32_t> indices;
+        for (size_t i = 0; i < clip.morphTracks.size(); ++i)
+        {
+            const uint32_t crc = table.U32(), index = table.U32();
+            if (index >= clip.morphTracks.size() || !indices.insert(index).second)
+                throw std::runtime_error("Invalid cutscene morph CRC mapping.");
+            clip.morphTracks[index].crc = crc;
+        }
+    }
+    if (mode != LoadMode::Keyframes)
         return clip;
     size_t buffers = 0;
     std::function<void(const CMChunk&)> read = [&](const CMChunk& c) {
@@ -348,4 +382,20 @@ void RZHAnim::AppendKeyframes(const CMChunk& buffer, bool littleEndian, float by
         for (auto* channel : {&track.translation, &track.rotation, &track.scale})
             std::stable_sort(channel->begin(), channel->end(),
                              [](const Segment& a, const Segment& b) { return a.start < b.start; });
+    for (auto& track : morphTracks)
+        std::stable_sort(track.weights.begin(), track.weights.end(),
+                         [](const Segment& a, const Segment& b) { return a.start < b.start; });
+}
+
+RZMorphWeights RZHAnim::SampleMorphs(float time) const
+{
+    RZMorphWeights result;
+    const float sample = std::clamp(time, 0.f, info.duration);
+    for (const auto& track : morphTracks)
+    {
+        const float weight = SampleChannel(track.weights, sample, {}, false)[0];
+        if (weight != 0)
+            result.emplace_back(track.crc, weight);
+    }
+    return result;
 }

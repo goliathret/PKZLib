@@ -48,7 +48,9 @@
     X(kCMResourceType_Sequence, 39) \
     X(kCMResourceType_BaseCount, 40) \
     X(kCMResourceType_TotalCount, 41) \
+    X(kCMResourceType_HUD, 42) \
     X(kCMResourceType_EnvironmentRender, 45) \
+    X(kCMResourceType_LegacyHUD, 0x80) \
     X(kCMResourceType_Environment, 0x86)
 
 enum CMResourceType : uint32_t

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -72,7 +73,8 @@ public:
 
     static bool IsSampleChunk(const CMChunk& chunk)
     {
-        return chunk.GetMaskedID() == Audio_SampleData || chunk.GetMaskedID() == CutScene_Audio_SampleData ||
+        return chunk.GetMaskedID() == Audio_SampleData ||
+               (chunk.GetMaskedID() == CutScene_Audio_SampleData && chunk.data.size() > kCutsceneDataHeaderSize) ||
                (!chunk.isLittleEndian && chunk.GetMaskedID() == WwiseMediaData);
     }
 
@@ -101,7 +103,7 @@ public:
         else if (chunk.GetMaskedID() == CutScene_Audio_SampleData)
             sample.ReadCutsceneData(package, chunk);
         else if (!chunk.isLittleEndian && chunk.GetMaskedID() == WwiseMediaData)
-            sample.ReadWwiseData(package, chunk);
+            sample.ReadWwiseData(package, chunk, 0, chunk.data.size());
         else
             throw std::runtime_error("RZAudioSample: not an audio sample chunk");
         if ((!sample.IsPC() && !sample.format.IsValid()) || sample.data.empty())
@@ -164,7 +166,7 @@ public:
 private:
     std::vector<uint8_t> pcWaveFormat;
     void ReadPCSampleData(const CMChunk& chunk);
-    void ReadWwiseData(const PKPackage& package, const CMChunk& mediaChunk);
+    void ReadWwiseData(const PKPackage& package, const CMChunk& mediaChunk, size_t offset, size_t length);
     std::vector<uint8_t> BuildPCWave() const;
     static constexpr size_t kSampleDataHeaderSize = 80;
     static constexpr size_t kCutsceneDataHeaderSize = 20;
@@ -193,6 +195,12 @@ private:
             throw std::runtime_error("RZAudioSample: truncated CutScene_Audio_SampleData");
         size_t at = 16;
         const uint32_t dataSize = chunk.Read<uint32_t>(at);
+        if (!chunk.isLittleEndian && dataSize >= 4 && chunk.data.size() - kCutsceneDataHeaderSize >= 4 &&
+            std::memcmp(chunk.data.data() + kCutsceneDataHeaderSize, "RIFX", 4) == 0)
+        {
+            ReadWwiseData(pkg, chunk, kCutsceneDataHeaderSize, dataSize);
+            return;
+        }
         AssignData(chunk, kCutsceneDataHeaderSize, dataSize);
 
         const CMChunk* header = pkg.FindChunk(CutScene_Audio_SampleHeader);

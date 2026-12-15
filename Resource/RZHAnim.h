@@ -15,6 +15,7 @@ public:
     enum class LoadMode
     {
         Metadata,
+        Cutscene,
         Keyframes
     };
 
@@ -29,10 +30,16 @@ public:
         uint32_t boneCRC = 0;
         std::vector<Segment> translation, rotation, scale;
     };
+    struct MorphTrack
+    {
+        uint32_t crc = 0;
+        std::vector<Segment> weights;
+    };
 
     std::string name;
     RZAnimInfo info;
     std::vector<Track> tracks;
+    std::vector<MorphTrack> morphTracks;
 
     // v21 info and v5 packed keys.
     static RZHAnim Load(const PKPackage& package, const CMChunk& resource,
@@ -40,6 +47,7 @@ public:
     bool IsAdditive() const { return (info.flags & 1) != 0; }
     std::vector<int> Map(const RZHierarchy& skeleton) const;
     std::vector<CMTransforms> Sample(const RZHierarchy& skeleton, float time) const;
+    RZMorphWeights SampleMorphs(float time) const;
     // a track get the identity delta (no translation, no rotation, unit scale).
     std::vector<CMTransforms> SampleDelta(const RZHierarchy& skeleton, float time) const;
     void AppendKeyframes(const CMChunk& buffer, bool littleEndian, float byteRange);

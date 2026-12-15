@@ -239,6 +239,7 @@ private:
         const CMChunk* descriptors = nullptr;
         const CMChunk* vertices = nullptr;
         const CMChunk* indices = nullptr;
+        const CMChunk* morphs = nullptr;
         bool inlined = false;
     };
 
@@ -461,6 +462,7 @@ private:
         }
         lod.vertices = buffers ? buffers->FindChild(GenSub_VertexList) : nullptr;
         lod.indices = buffers ? buffers->FindChild(GenSub_IndexList) : nullptr;
+        lod.morphs = buffers ? buffers->FindChild(Geo_Morph) : nullptr;
         if (!lod.vertices || (requireIndices && !lod.indices))
             throw std::runtime_error("RZGeometry: vertex or index buffers are missing for LOD " + std::to_string(level));
         return lod;
