@@ -75,7 +75,7 @@ namespace
         const auto streamPath = package.sourcePath.parent_path() / PKZFormat::TASM2::Xbox360::kAudioStreamFile;
         std::ifstream stream(streamPath, std::ios::binary | std::ios::ate);
         if (!stream)
-            throw std::runtime_error("RZAudioSample: cannot open " + streamPath.u8string());
+            throw std::runtime_error("RZAudioSample: cannot open Streams2.dat beside the source package");
         const auto fileEnd = stream.tellg();
         if (fileEnd < 0)
             throw std::runtime_error("RZAudioSample: cannot determine Streams2.dat size");
