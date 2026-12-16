@@ -11,6 +11,8 @@ namespace
         using namespace PKZFormat;
         if (!chunk.isLittleEndian && chunk.version == TASM2::Xbox360::kMaterialLayout.chunkVersion)
             return TASM2::Xbox360::kMaterialLayout;
+        if (!chunk.isLittleEndian && chunk.version == TASM::Xbox360::kMaterialLayout.chunkVersion)
+            return TASM::Xbox360::kMaterialLayout;
         if (chunk.isLittleEndian)
         {
             for (const auto* layout : {&SD::PC::kMaterialLayout, &TASM::PC::kMaterialLayout, &TASM2::PC::kMaterialLayout})

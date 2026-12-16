@@ -46,6 +46,7 @@ public:
         Storage storage = Storage::Xbox360;
         bool IsPC() const { return storage == Storage::PC; }
         bool UsesSplitMipLayout() const { return storage == Storage::Xbox360SplitMips; }
+        bool wideSplitMipHeader = false;
         uint32_t kind = k2D;
         uint32_t flags = kFlagSRGB;
         float lightmapScale[3] = {1, 1, 1};
@@ -74,7 +75,7 @@ public:
         bool Is2D() const { return kind == k2D; }
         bool IsCube() const { return kind == kCube; }
         bool IsVolume() const { return kind == kVolume; }
-        uint32_t PreviewWidth() const { return width * (IsVolume() ? depth : IsPC() && IsCube() ? 6 : 1); }
+        uint32_t PreviewWidth() const { return width * (IsVolume() ? depth : IsCube() ? 6 : 1); }
 
         size_t Size() const;
 

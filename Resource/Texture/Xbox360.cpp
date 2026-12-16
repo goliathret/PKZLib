@@ -37,7 +37,8 @@ RZTexture::Descriptor RZTexture::Descriptor::ParseXbox(const CMChunk& textureDat
     if (PKZFormat::IsSplitMipTextureData(textureData.version, textureData.isLittleEndian))
     {
         descriptor.storage = Storage::Xbox360SplitMips;
-        offset = PKZFormat::TASM2::Xbox360::kTextureDataPrefixSize;
+        descriptor.wideSplitMipHeader = textureData.HasWideLength();
+        offset = PKZFormat::SplitMipTexturePrefixSize(descriptor.wideSplitMipHeader);
     }
     descriptor.kind = textureData.Read<uint32_t>(offset);
     descriptor.flags = textureData.Read<uint32_t>(offset);
@@ -183,14 +184,17 @@ void RZTexture::SetVolumeLevel(const std::vector<BUDds::Level>& levels)
 
 std::vector<uint8_t> RZTexture::DecodeXbox() const
 {
-    if (!desc.Is2D() && !desc.IsVolume())
-        throw std::runtime_error("RZTexture: cubemap preview is not supported (" + name + ")");
     const auto levels = Levels(1);
-    auto rgba = XenosTexture::DecodeToRGBA8(levels[0].data, desc.width,
-                                            desc.height * (desc.IsVolume() ? desc.depth : 1), desc.Format());
-    if (desc.IsVolume())
-        return ReorderSlices(rgba, desc.width, desc.height, desc.depth, SliceLayout::HorizontalStrip);
-    return rgba;
+    const auto format = desc.Format();
+    const uint32_t slices = desc.IsCube() ? 6 : desc.IsVolume() ? desc.depth : 1;
+    std::vector<uint8_t> rgba;
+    for (const auto& level : levels)
+    {
+        auto pixels = XenosTexture::DecodeToRGBA8(level.data, level.width, level.height * level.depth, format);
+        rgba.insert(rgba.end(), pixels.begin(), pixels.end());
+    }
+    return slices > 1 ? ReorderSlices(rgba, desc.width, desc.height, slices, SliceLayout::HorizontalStrip)
+                      : rgba;
 }
 
 std::vector<uint8_t> RZTexture::XboxDds() const
@@ -199,6 +203,7 @@ std::vector<uint8_t> RZTexture::XboxDds() const
     image.width = desc.width;
     image.height = desc.height;
     image.volume = desc.IsVolume();
+    image.cubemap = desc.IsCube();
     image.depth = image.volume ? desc.depth : 1;
     image.fourCC = NativeFourCC(desc.Format());
     image.blockBytes = BUDds::BlockBytes(image.fourCC);
@@ -230,17 +235,21 @@ void RZTexture::ReplaceLevels(const std::vector<BUDds::Level>& levels)
 
 void RZTexture::ReplaceXbox(const BUDds::Image& image)
 {
-    if (image.cubemap)
-        throw std::runtime_error("RZTexture: Xbox cubemap replacement is not supported");
     if (image.width != desc.width || image.height != desc.height || image.volume != desc.IsVolume() ||
-        image.depth != (desc.IsVolume() ? desc.depth : 1))
+        image.cubemap != desc.IsCube() || image.depth != (desc.IsVolume() ? desc.depth : 1))
         throw std::runtime_error("RZTexture: DDS dimensions do not match the package texture");
 
-    if (image.levels.size() != std::max(1u, desc.mipLevels))
+    if (image.Mips() != std::max(1u, desc.mipLevels))
     {
-        auto rgba = BUDds::DecodeRGBA8(image);
-        if (desc.IsVolume())
-            rgba = ReorderSlices(rgba, desc.width, desc.height, desc.depth, SliceLayout::HorizontalStrip);
+        std::vector<uint8_t> rgba;
+        for (size_t face = 0; face < image.Faces(); ++face)
+        {
+            const auto pixels = BUDds::DecodeRGBA8(image, face * image.Mips());
+            rgba.insert(rgba.end(), pixels.begin(), pixels.end());
+        }
+        if (desc.IsVolume() || desc.IsCube())
+            rgba = ReorderSlices(rgba, desc.width, desc.height, desc.IsCube() ? 6 : desc.depth,
+                                 SliceLayout::HorizontalStrip);
         Reencode(rgba.data(), PreviewWidth(), desc.height);
         return;
     }
@@ -293,18 +302,18 @@ void RZTexture::SetXboxLevels(const std::vector<BUDds::Level>& levels)
         SetVolumeLevel(levels);
         return;
     }
-    if (!desc.Is2D())
-        throw std::runtime_error("RZTexture: cubemap layout is not supported");
-    if (levels.empty())
-        throw std::runtime_error("RZTexture: no mip levels for " + name);
+    const uint32_t faces = desc.IsCube() ? 6 : 1;
+    if (levels.empty() || levels.size() % faces)
+        throw std::runtime_error("RZTexture: incomplete mip chain for " + name);
     const XenosTexture::D3DFormat f = desc.Format();
-    const uint32_t mips = static_cast<uint32_t>(levels.size());
+    const uint32_t mips = static_cast<uint32_t>(levels.size() / faces);
     if (!desc.width || !desc.height || mips > 15)
         throw std::runtime_error("RZTexture: invalid mip chain");
     for (size_t i = 0; i < levels.size(); ++i)
     {
         const auto& level = levels[i];
-        const auto width = std::max(1u, desc.width >> i), height = std::max(1u, desc.height >> i);
+        const size_t mip = i % mips;
+        const auto width = std::max(1u, desc.width >> mip), height = std::max(1u, desc.height >> mip);
         const auto bd = f.BlockDim();
         if (!bd || level.width != width || level.height != height || level.depth != 1 ||
             level.data.size() != size_t((width + bd - 1) / bd) * ((height + bd - 1) / bd) * f.BytesPerBlock())
@@ -313,8 +322,9 @@ void RZTexture::SetXboxLevels(const std::vector<BUDds::Level>& levels)
     desc.mipLevels = mips;
     const XenosTexture::Layout layout = desc.Layout();
     gpuData.assign(layout.Total(), 0);
-    for (uint32_t i = 0; i < mips; ++i)
-        XenosTexture::TileLevel(layout, i, 0, levels[i].data, gpuData, f);
+    for (uint32_t face = 0; face < faces; ++face)
+        for (uint32_t mip = 0; mip < mips; ++mip)
+            XenosTexture::TileLevel(layout, mip, face, levels[face * mips + mip].data, gpuData, f);
     desc.UpdateLowHeader();
 }
 
@@ -323,15 +333,14 @@ std::vector<BUDds::Level> RZTexture::XboxLevels(uint32_t count) const
 
     if (desc.IsVolume())
         return count ? VolumeLevels() : std::vector<BUDds::Level>{};
-    if (!desc.Is2D())
-        throw std::runtime_error("RZTexture: cubemap layout is not supported");
     const XenosTexture::D3DFormat f = desc.Format();
     const XenosTexture::Layout layout = desc.Layout();
     const uint32_t wanted = std::min(std::max(1u, desc.mipLevels), count);
     std::vector<BUDds::Level> levels;
-    for (uint32_t i = 0; i < wanted; ++i)
-        levels.push_back({layout.levels[i].width, layout.levels[i].height,
-                          XenosTexture::UntileLevel(layout, i, 0, gpuData.data(), gpuData.size(), f)});
+    for (uint32_t face = 0; face < layout.faces; ++face)
+        for (uint32_t i = 0; i < wanted; ++i)
+            levels.push_back({layout.levels[i].width, layout.levels[i].height,
+                              XenosTexture::UntileLevel(layout, i, face, gpuData.data(), gpuData.size(), f)});
     return levels;
 }
 
@@ -343,25 +352,31 @@ void RZTexture::ReencodeXbox(const uint8_t* rgba, uint32_t width, uint32_t heigh
         ReencodeVolume(rgba, width, height);
         return;
     }
-    if (width != desc.width || height != desc.height)
-        throw std::runtime_error("RZTexture: " + name + " is " + std::to_string(desc.width) + "x" +
-                                 std::to_string(desc.height) + ", the image is " + std::to_string(width) +
-                                 "x" + std::to_string(height));
-    if (!desc.Is2D())
-        throw std::runtime_error("RZTexture: only 2D textures are re-encoded (" + name + ")");
+    if (width != PreviewWidth() || height != desc.height)
+        throw std::runtime_error("RZTexture: replacement dimensions differ (" + name + ")");
     const XenosTexture::D3DFormat f = desc.Format();
-    std::vector<BUDds::Level> levels(desc.mipLevels ? desc.mipLevels : 1);
-    std::vector<uint8_t> image(rgba, rgba + size_t(width) * height * 4);
-    for (size_t i = 0; i < levels.size(); ++i)
+    const uint32_t faces = desc.IsCube() ? 6 : 1;
+    const size_t faceSize = size_t(desc.width) * desc.height * 4;
+    std::vector<uint8_t> slices(rgba, rgba + faceSize * faces);
+    if (desc.IsCube())
+        slices = ReorderSlices(slices, desc.width, desc.height, faces, SliceLayout::Slices);
+    const uint32_t mips = std::max(1u, desc.mipLevels);
+    std::vector<BUDds::Level> levels;
+    levels.reserve(faces * mips);
+    for (uint32_t face = 0; face < faces; ++face)
     {
-        levels[i].width = width;
-        levels[i].height = height;
-        levels[i].data = XenosTexture::EncodeRGBA8(image.data(), width, height, f);
-        if (i + 1 < levels.size())
+        auto first = slices.begin() + faceSize * face;
+        std::vector<uint8_t> image(first, first + faceSize);
+        uint32_t w = desc.width, h = desc.height;
+        for (uint32_t mip = 0; mip < mips; ++mip)
         {
-            image = HalveRGBA8(image.data(), width, height);
-            width = std::max(1u, width / 2);
-            height = std::max(1u, height / 2);
+            levels.push_back({w, h, XenosTexture::EncodeRGBA8(image.data(), w, h, f)});
+            if (mip + 1 < mips)
+            {
+                image = HalveRGBA8(image.data(), w, h);
+                w = std::max(1u, w / 2);
+                h = std::max(1u, h / 2);
+            }
         }
     }
     ReplaceLevels(levels);

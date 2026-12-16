@@ -165,10 +165,10 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
         {
             const uint32_t root = r.U32();
             const uint32_t vectorFlags = chunk.version == 3 ? 0x7FFu : 0x7Fu;
-            const uint32_t extraWord = (little || chunk.version == 3) ? 0x800u : 0;
+            constexpr uint32_t extraWord = 0x800;
             if (root & ~(vectorFlags | extraWord))
                 throw std::runtime_error("Unknown animation root-motion flags.");
-            if (root & 0x800)
+            if (root & extraWord)
                 r.Skip(4);
             for (uint32_t bit = 1; bit <= vectorFlags; bit <<= 1)
                 if (root & bit)

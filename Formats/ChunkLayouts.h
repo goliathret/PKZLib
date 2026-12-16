@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TASM/Xbox360.h"
 #include "TASM2/Xbox360.h"
 
 namespace PKZFormat
@@ -10,6 +11,11 @@ namespace PKZFormat
     inline bool IsSplitMipTextureData(uint16_t version, bool littleEndian)
     {
         return !littleEndian && version == TASM2::Xbox360::kTextureDataVersion;
+    }
+
+    inline size_t SplitMipTexturePrefixSize(bool wide)
+    {
+        return wide ? TASM2::Xbox360::kTextureDataPrefixSize : TASM::Xbox360::kTextureDataPrefixSize;
     }
 
     inline bool IsXboxMeshWithMaterialList(uint16_t version, bool littleEndian)

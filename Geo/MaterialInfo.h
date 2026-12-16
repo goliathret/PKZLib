@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../Formats/EOT/Xbox360.h"
+#include "../Formats/TASM/Xbox360.h"
 #include "../Formats/TASM2/Xbox360.h"
 #include "../Package/CMChunk.h"
 
@@ -215,7 +216,8 @@ public:
     {
         if (chunk.GetMaskedID() != Geo_MaterialInfo)
             throw std::runtime_error("CMChunkMaterialInfo: not a Geo_MaterialInfo chunk");
-        if (chunk.isLittleEndian || chunk.version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion)
+        if (chunk.isLittleEndian || chunk.version == PKZFormat::TASM::Xbox360::kMaterialLayout.chunkVersion ||
+            chunk.version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion)
             return ParseLayered(chunk);
         if (chunk.version != kVersionEOT)
             throw std::runtime_error("CMChunkMaterialInfo: unsupported version " + std::to_string(chunk.version) +

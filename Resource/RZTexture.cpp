@@ -22,7 +22,7 @@ const CMChunk* RZTexture::HighMipsOffsetChunk(const CMChunk& resource)
         return nullptr;
     const auto* offsetChunk = metadata->FindChild(Texture_Header);
     return offsetChunk && !offsetChunk->isLittleEndian && offsetChunk->version == 1 &&
-                   offsetChunk->data.size() == sizeof(uint64_t)
+                   offsetChunk->data.size() == (offsetChunk->HasWideLength() ? sizeof(uint64_t) : sizeof(uint32_t))
                ? offsetChunk : nullptr;
 }
 
@@ -33,8 +33,10 @@ const CMChunk* RZTexture::HighMipsContainer(const PKPackage& package, const CMCh
     if (!offsetChunk || !libraryHeader)
         return nullptr;
     size_t offsetField = 0;
-    const auto highMipOffset = offsetChunk->Read<uint64_t>(offsetField);
-    if (!highMipOffset || highMipOffset == UINT64_MAX)
+    const bool wide = offsetChunk->HasWideLength();
+    const uint64_t highMipOffset = wide ? offsetChunk->Read<uint64_t>(offsetField)
+                                        : offsetChunk->Read<uint32_t>(offsetField);
+    if (!highMipOffset || highMipOffset == (wide ? UINT64_MAX : UINT32_MAX))
         return nullptr;
     const auto* highMipContainer = package.FindRootAtOffset(highMipOffset);
     if (!highMipContainer || highMipContainer->GetMaskedID() != Gen_TextureHiMips)
@@ -64,8 +66,10 @@ RZTexture RZTexture::Load(const PKPackage& package, const CMChunkResourceHeader&
     if (texture.desc.UsesSplitMipLayout())
     {
         size_t sizeField = 0;
-        const uint64_t expectedHighMipSize = textureData->Read<uint64_t>(sizeField);
-        if (expectedHighMipSize && expectedHighMipSize != UINT64_MAX)
+        const bool wide = texture.desc.wideSplitMipHeader;
+        const uint64_t expectedHighMipSize = wide ? textureData->Read<uint64_t>(sizeField)
+                                                  : textureData->Read<uint32_t>(sizeField);
+        if (expectedHighMipSize && expectedHighMipSize != (wide ? UINT64_MAX : UINT32_MAX))
         {
             const auto* highMipContainer = FindHighMipsContainer(package, resourceHeader);
             const auto* highMipData = highMipContainer ? highMipContainer->FindChild(Texture_HiMips) : nullptr;
@@ -91,7 +95,7 @@ size_t RZTexture::Descriptor::Size() const
                             (flags & kFlagNormalScale ? 4 : 0);
     if (UsesSplitMipLayout())
     {
-        descriptorSize += PKZFormat::TASM2::Xbox360::kTextureDataPrefixSize;
+        descriptorSize += PKZFormat::SplitMipTexturePrefixSize(wideSplitMipHeader);
         if (!IsVolume())
             descriptorSize -= PKZFormat::TASM2::Xbox360::kInlineLowMipMetadataSize;
     }
@@ -194,7 +198,8 @@ void RZTexture::Store(PKPackage& package) const
     }
     else if (desc.UsesSplitMipLayout())
     {
-        if (textureData->version != dataVersion || textureData->isLittleEndian)
+        if (textureData->version != dataVersion || textureData->isLittleEndian ||
+            textureData->HasWideLength() != desc.wideSplitMipHeader)
             throw std::runtime_error("RZTexture: the Xbox 360 texture wrapper changed");
         if (highMipDataSize)
         {

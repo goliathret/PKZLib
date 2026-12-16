@@ -488,10 +488,12 @@ private:
     static Layout DeclaredLayout(const CMChunkMaterialInfo& material, const MeshDescriptor& descriptor)
     {
         if (material.source && !material.source->isLittleEndian &&
-            material.source->version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion)
+            (material.source->version == PKZFormat::TASM::Xbox360::kMaterialLayout.chunkVersion ||
+             material.source->version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion))
         {
             auto layout = LegacyLayout(descriptor.vertexFormat);
-            if (descriptor.vertexFormat & PKZFormat::TASM2::Xbox360::kPackedVertexUVs)
+            if (material.source->version == PKZFormat::TASM2::Xbox360::kMaterialLayout.chunkVersion &&
+                (descriptor.vertexFormat & PKZFormat::TASM2::Xbox360::kPackedVertexUVs))
                 layout.uvType = VertexElement::kFormat_16_16_FLOAT;
             return layout;
         }
