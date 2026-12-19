@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <algorithm>
 
 #include "CMChunkTypes.h"
 #include "../Data/Field.h"
@@ -82,9 +83,10 @@ public:
 
     std::vector<CMChunk> FindInChildren(uint32_t searchID) const
     {
+        const uint32_t mask = searchID & kIdMask;
         std::vector<CMChunk> found;
         for (const auto& child : children)
-            if (child.GetMaskedID() == (searchID & kIdMask))
+            if (child.GetMaskedID() == mask)
                 found.push_back(child);
         return found;
     }
@@ -95,31 +97,35 @@ public:
 
     std::vector<CMChunk*> FindChildren(uint32_t searchID)
     {
+        const uint32_t mask = searchID & kIdMask;
         std::vector<CMChunk*> found;
         for (auto& child : children)
-            if (child.GetMaskedID() == (searchID & kIdMask))
+            if (child.GetMaskedID() == mask)
                 found.push_back(&child);
         return found;
     }
     std::vector<const CMChunk*> FindChildren(uint32_t searchID) const
     {
+        const uint32_t mask = searchID & kIdMask;
         std::vector<const CMChunk*> found;
         for (const auto& child : children)
-            if (child.GetMaskedID() == (searchID & kIdMask))
+            if (child.GetMaskedID() == mask)
                 found.push_back(&child);
         return found;
     }
     CMChunk* FindChild(uint32_t searchID)
     {
+        const uint32_t mask = searchID & kIdMask;
         for (auto& child : children)
-            if (child.GetMaskedID() == (searchID & kIdMask))
+            if (child.GetMaskedID() == mask)
                 return &child;
         return nullptr;
     }
     const CMChunk* FindChild(uint32_t searchID) const
     {
+        const uint32_t mask = searchID & kIdMask;
         for (const auto& child : children)
-            if (child.GetMaskedID() == (searchID & kIdMask))
+            if (child.GetMaskedID() == mask)
                 return &child;
         return nullptr;
     }
@@ -139,7 +145,8 @@ public:
 
     const CMChunk* FindDescendant(uint32_t searchID) const
     {
-        return FindDescendantIf([searchID](const CMChunk& chunk) { return chunk.GetMaskedID() == (searchID & kIdMask); });
+        const uint32_t mask = searchID & kIdMask;
+        return FindDescendantIf([mask](const CMChunk& chunk) { return chunk.GetMaskedID() == mask; });
     }
 
     template<typename Visitor>
@@ -192,116 +199,186 @@ public:
 
     static void ByteSwap(void* data, size_t size)
     {
-        uint8_t* bytes = reinterpret_cast<uint8_t*>(data);
-        for (size_t i = 0; i < size / 2; i++)
-            std::swap(bytes[i], bytes[size - i - 1]);
+        uint8_t* bytes = static_cast<uint8_t*>(data);
+        uint8_t* end = bytes + size;
+        while (bytes < --end)
+        {
+            uint8_t tmp = *bytes;
+            *bytes++ = *end;
+            *end = tmp;
+        }
     }
 
     void Write(std::ostream& stream, bool isLittleEndian) const
+    {
+        std::vector<uint8_t> buf;
+        buf.reserve(static_cast<size_t>(SerializedSize()));
+        Write(buf, isLittleEndian);
+        stream.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+        if (!stream)
+            throw std::runtime_error("Failed writing chunk");
+    }
+
+    void Write(std::vector<uint8_t>& out, bool littleEndian) const
     {
         const uint64_t payload = PayloadSize();
         if (lengthFieldSize == 4 && payload > 0xFFFFFFFFull)
             throw std::runtime_error("Chunk payload exceeds a 32-bit length field");
 
+        const size_t start = out.size();
+        out.resize(start + HeaderSize());
+
         uint32_t outID = (id & kIdMask) | (lengthFieldSize == 8 ? kWideLengthFlag : 0u);
         uint16_t outHasChildren = hasChildren;
         uint16_t outVersion = version;
 
-        if (!isLittleEndian)
+        if (!littleEndian)
         {
             ByteSwap(&outID, sizeof(outID));
             ByteSwap(&outVersion, sizeof(outVersion));
             ByteSwap(&outHasChildren, sizeof(outHasChildren));
         }
 
-        stream.write(reinterpret_cast<const char*>(&outID), sizeof(outID));
-        stream.write(reinterpret_cast<const char*>(&outVersion), sizeof(outVersion));
-        stream.write(reinterpret_cast<const char*>(&outHasChildren), sizeof(outHasChildren));
+        std::memcpy(out.data() + start, &outID, 4);
+        std::memcpy(out.data() + start + 4, &outVersion, 2);
+        std::memcpy(out.data() + start + 6, &outHasChildren, 2);
 
         if (lengthFieldSize == 8)
         {
             uint64_t outLength = payload;
-            if (!isLittleEndian)
+            if (!littleEndian)
                 ByteSwap(&outLength, sizeof(outLength));
-            stream.write(reinterpret_cast<const char*>(&outLength), sizeof(outLength));
+            std::memcpy(out.data() + start + 8, &outLength, 8);
         }
         else
         {
             uint32_t outLength = static_cast<uint32_t>(payload);
-            if (!isLittleEndian)
+            if (!littleEndian)
                 ByteSwap(&outLength, sizeof(outLength));
-            stream.write(reinterpret_cast<const char*>(&outLength), sizeof(outLength));
+            std::memcpy(out.data() + start + 8, &outLength, 4);
         }
 
         if (hasChildren)
         {
             for (const auto& child : children)
-                child.Write(stream, isLittleEndian);
+                child.Write(out, littleEndian);
         }
         else if (!data.empty())
         {
-            stream.write(reinterpret_cast<const char*>(data.data()),
-                         static_cast<std::streamsize>(data.size()));
+            out.insert(out.end(), data.begin(), data.end());
         }
-
-        if (!stream)
-            throw std::runtime_error("Failed writing chunk");
     }
 
     static CMChunk Read(std::istream& stream, bool isLittleEndian)
     {
-        CMChunk chunk;
-        chunk.isLittleEndian = isLittleEndian;
-
         std::streampos startPos = stream.tellg();
         if (startPos == std::streampos(-1))
             throw std::runtime_error("Failed to get stream position for chunk offset");
+
+        stream.seekg(0, std::ios::end);
+        std::streampos endPos = stream.tellg();
+        stream.seekg(startPos);
+
+        if (endPos == std::streampos(-1) || endPos < startPos)
+            throw std::runtime_error("Failed to determine remaining stream size");
+
+        const size_t remaining = static_cast<size_t>(endPos - startPos);
+        std::vector<uint8_t> buffer(remaining);
+        if (remaining > 0)
+        {
+            stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(remaining));
+            if (!stream && !stream.eof())
+                throw std::runtime_error("Failed to read stream into buffer");
+        }
+
+        size_t consumed = 0;
+        CMChunk chunk = Read(buffer.data(), buffer.size(), isLittleEndian, &consumed);
         chunk.offset = static_cast<uint64_t>(startPos);
 
-        uint32_t rawID = 0;
-        stream.read(reinterpret_cast<char*>(&rawID), sizeof(rawID));
-        stream.read(reinterpret_cast<char*>(&chunk.version), sizeof(chunk.version));
-        stream.read(reinterpret_cast<char*>(&chunk.hasChildren), sizeof(chunk.hasChildren));
-        if (!stream)
+        stream.seekg(startPos + static_cast<std::streamoff>(consumed));
+        return chunk;
+    }
+
+    static CMChunk Read(const uint8_t* data, size_t size, bool isLittleEndian, size_t* bytesConsumed = nullptr)
+    {
+        size_t pos = 0;
+        CMChunk chunk = ReadInternal(data, size, pos, isLittleEndian);
+        if (bytesConsumed)
+            *bytesConsumed = pos;
+        return chunk;
+    }
+
+private:
+    static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian)
+    {
+        if (pos + 8 > size)
             throw std::runtime_error("Failed to read chunk header");
+
+        CMChunk chunk;
+        chunk.isLittleEndian = isLittleEndian;
+        chunk.offset = pos;
+
+        uint32_t rawID = 0;
+        uint16_t version = 0;
+        uint16_t hasChildren = 0;
+        std::memcpy(&rawID, data + pos, 4);
+        std::memcpy(&version, data + pos + 4, 2);
+        std::memcpy(&hasChildren, data + pos + 6, 2);
+        pos += 8;
 
         if (!isLittleEndian)
         {
-            ByteSwap(&rawID, sizeof(rawID));
-            ByteSwap(&chunk.version, sizeof(chunk.version));
-            ByteSwap(&chunk.hasChildren, sizeof(chunk.hasChildren));
+            ByteSwap(&rawID, 4);
+            ByteSwap(&version, 2);
+            ByteSwap(&hasChildren, 2);
         }
-        chunk.id = rawID;
 
-        const bool wideLength = (rawID >> 24) == 0x80;
+        chunk.id = rawID;
+        chunk.version = version;
+        chunk.hasChildren = hasChildren;
+
+        const bool wideLength = (rawID & kWideLengthFlag) != 0;
         chunk.lengthFieldSize = wideLength ? 8 : 4;
 
         if (wideLength)
         {
-            stream.read(reinterpret_cast<char*>(&chunk.length), sizeof(chunk.length));
-            if (!stream)
+            if (pos + 8 > size)
                 throw std::runtime_error("Failed to read chunk length");
+            uint64_t len = 0;
+            std::memcpy(&len, data + pos, 8);
+            pos += 8;
             if (!isLittleEndian)
-                ByteSwap(&chunk.length, sizeof(chunk.length));
+                ByteSwap(&len, 8);
+            chunk.length = len;
         }
         else
         {
-            uint32_t length32 = 0;
-            stream.read(reinterpret_cast<char*>(&length32), sizeof(length32));
-            if (!stream)
+            if (pos + 4 > size)
                 throw std::runtime_error("Failed to read chunk length");
+            uint32_t len32 = 0;
+            std::memcpy(&len32, data + pos, 4);
+            pos += 4;
             if (!isLittleEndian)
-                ByteSwap(&length32, sizeof(length32));
-            chunk.length = length32;
+                ByteSwap(&len32, 4);
+            chunk.length = len32;
         }
 
         if (chunk.hasChildren)
         {
+            const size_t endPos = pos + static_cast<size_t>(chunk.length);
+            if (endPos > size)
+                throw std::runtime_error("Child chunk length exceeds available data");
+
+            if (chunk.length > 0)
+                chunk.children.reserve(static_cast<size_t>(chunk.length / 16) + 1);
+
             uint64_t bytesRead = 0;
             while (bytesRead < chunk.length)
             {
-                CMChunk child = Read(stream, isLittleEndian);
-                bytesRead += child.HeaderSize() + child.length;
+                const size_t childStart = pos;
+                CMChunk child = ReadInternal(data, size, pos, isLittleEndian);
+                const uint64_t childTotal = pos - childStart;
+                bytesRead += childTotal;
                 chunk.children.push_back(std::move(child));
             }
             if (bytesRead != chunk.length)
@@ -311,20 +388,21 @@ public:
         {
             if (chunk.length > 1024ULL * 1024ULL * 1024ULL)
                 throw std::runtime_error("Invalid chunk length");
+            if (pos + chunk.length > size)
+                throw std::runtime_error("Chunk data exceeds available data");
 
             chunk.data.resize(static_cast<size_t>(chunk.length));
             if (chunk.length > 0)
             {
-                stream.read(reinterpret_cast<char*>(chunk.data.data()),
-                            static_cast<std::streamsize>(chunk.length));
-                if (!stream)
-                    throw std::runtime_error("Failed to read chunk data");
+                std::memcpy(chunk.data.data(), data + pos, static_cast<size_t>(chunk.length));
+                pos += static_cast<size_t>(chunk.length);
             }
         }
 
         return chunk;
     }
 
+public:
     void Parse() { size_t offset = 0; for (const Field& field : Fields) { ReadField(field, offset); } }
 
     template<typename T>
