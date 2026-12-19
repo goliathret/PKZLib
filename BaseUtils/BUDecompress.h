@@ -1,9 +1,11 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <zlib.h>
@@ -38,13 +40,11 @@ public:
     uint32_t muiDecompSize = 0;
     bool mbCopy = false;
     bool mbBigEndian32 = true;
-    z_stream_s mzStrm{};
 
     uint32_t GetNbSectors() const { return muiNbSectors; }
     const uint64_t* GetSectorTable() const { return mSectorTable.data(); }
     uint32_t GetDecompSize() const { return muiDecompSize; }
     bool GetCopy() const { return mbCopy; }
-    const z_stream_s& GetStream() const { return mzStrm; }
 
     static uint32_t ReadU32(const uint8_t* p, bool bigEndian)
     {
@@ -116,6 +116,7 @@ private:
         if (lookupEnd > headerSize || sectorEndsOffset + size_t(sectorCount) * sectorEndSize > headerSize)
             return false;
         std::vector<uint64_t> sectorEnds;
+        sectorEnds.reserve(sectorCount);
         uint64_t previousEnd = 0;
         for (uint32_t sectorIndex = 0; sectorIndex < sectorCount; ++sectorIndex)
         {
@@ -129,6 +130,7 @@ private:
         if (previousEnd != uncompressedSize)
             return false;
         std::vector<uint32_t> sectorLookup;
+        sectorLookup.reserve(static_cast<size_t>(lookupCount));
         for (uint64_t lookupIndex = 0; lookupIndex < lookupCount; ++lookupIndex)
         {
             const auto sectorIndex = ReadU32(container + lookupOffset + size_t(lookupIndex) * 4, bigEndian);
@@ -217,10 +219,102 @@ private:
         if (mCompHeader.uiUncompFileSize > SIZE_MAX)
             throw std::runtime_error("BUDecompress: uncompressed data exceeds addressable memory");
         std::vector<uint8_t> output(static_cast<size_t>(mCompHeader.uiUncompFileSize));
-        const auto sectorCapacity = std::max(mCompHeader.uiBigChunkSize, mCompHeader.uiSectorSize * 8);
-        for (uint32_t sectorIndex = 0; sectorIndex < muiNbSectors; ++sectorIndex)
-            DecompressSector(container, containerSize, sectorIndex, output.data() + SectorStart(sectorIndex),
-                             std::min<uint64_t>(sectorCapacity, output.size() - SectorStart(sectorIndex)));
+        const uint32_t n = muiNbSectors;
+        if (n == 0)
+            return output;
+
+        unsigned threads = std::thread::hardware_concurrency();
+        if (threads < 2 || n < 8)
+        {
+            z_stream strm{};
+            if (inflateInit(&strm) != Z_OK)
+                throw std::runtime_error("BUDecompress: inflateInit failed");
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                const uint64_t outOff = SectorStart(i);
+                const uint64_t expected = SectorEnd(i) - outOff;
+                const uint64_t inOff = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(i) * mCompHeader.uiSectorSize;
+                if (inOff >= containerSize)
+                {
+                    inflateEnd(&strm);
+                    throw std::runtime_error("BUDecompress: sector beyond the file");
+                }
+                const size_t availIn = static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inOff));
+                if (inflateReset(&strm) != Z_OK)
+                {
+                    inflateEnd(&strm);
+                    throw std::runtime_error("BUDecompress: inflateReset failed");
+                }
+                strm.next_in = const_cast<Bytef*>(container + inOff);
+                strm.avail_in = static_cast<uInt>(availIn);
+                strm.next_out = output.data() + outOff;
+                strm.avail_out = static_cast<uInt>(expected);
+                int rc = Z_OK;
+                while (rc == Z_OK && strm.avail_in && strm.avail_out)
+                    rc = inflate(&strm, Z_NO_FLUSH);
+                if (strm.total_out < expected)
+                {
+                    inflateEnd(&strm);
+                    throw std::runtime_error("BUDecompress: sector under-produced");
+                }
+            }
+            inflateEnd(&strm);
+            return output;
+        }
+
+        std::atomic<bool> failed{false};
+        std::string errorMsg;
+        std::vector<std::thread> workers;
+        const uint32_t per = (n + threads - 1) / threads;
+        for (unsigned t = 0; t < threads; ++t)
+        {
+            const uint32_t begin = t * per;
+            if (begin >= n)
+                break;
+            const uint32_t end = std::min(begin + per, n);
+            workers.emplace_back([&, begin, end]() {
+                z_stream strm{};
+                if (inflateInit(&strm) != Z_OK)
+                {
+                    failed = true;
+                    return;
+                }
+                for (uint32_t i = begin; i < end && !failed; ++i)
+                {
+                    const uint64_t outOff = SectorStart(i);
+                    const uint64_t expected = SectorEnd(i) - outOff;
+                    const uint64_t inOff = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(i) * mCompHeader.uiSectorSize;
+                    if (inOff >= containerSize)
+                    {
+                        failed = true;
+                        break;
+                    }
+                    const size_t availIn = static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inOff));
+                    if (inflateReset(&strm) != Z_OK)
+                    {
+                        failed = true;
+                        break;
+                    }
+                    strm.next_in = const_cast<Bytef*>(container + inOff);
+                    strm.avail_in = static_cast<uInt>(availIn);
+                    strm.next_out = output.data() + outOff;
+                    strm.avail_out = static_cast<uInt>(expected);
+                    int rc = Z_OK;
+                    while (rc == Z_OK && strm.avail_in && strm.avail_out)
+                        rc = inflate(&strm, Z_NO_FLUSH);
+                    if (strm.total_out < expected)
+                    {
+                        failed = true;
+                        break;
+                    }
+                }
+                inflateEnd(&strm);
+            });
+        }
+        for (auto& w : workers)
+            w.join();
+        if (failed)
+            throw std::runtime_error("BUDecompress: parallel decompress failed");
         return output;
     }
 
@@ -251,7 +345,6 @@ public:
 
     static constexpr uint8_t kChunkPadding = 0xDA;
 
-    // Reproduces the retail packer's output byte for byte.
     static std::vector<uint8_t> Compress(const uint8_t* input, size_t inputSize, const Options& options = Options())
     {
         if (options.sectorSize < 1024 || options.bigChunkSize < options.sectorSize)
@@ -382,7 +475,6 @@ private:
         size_t used = 0;
     };
 
-    // The next chunk deflated from scratch and cut to one sector, which covers what the cut inflates to (4-aligned).
     static Sector PackSector(const uint8_t* data, size_t chunk, bool endsFile, const Options& opt,
                              std::vector<uint8_t>& inflated)
     {
@@ -446,7 +538,6 @@ private:
         return produced;
     }
 
-    // zlib 1.2.3 (retail) follows a full block it sync-flushes with an empty fixed block; newer zlib does not.
     static bool EndsWithFullBlock(const std::vector<uint8_t>& stream)
     {
         static const uint8_t kLengthExtra[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
