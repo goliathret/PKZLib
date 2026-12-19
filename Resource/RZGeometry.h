@@ -193,6 +193,39 @@ public:
             SetPostLoadCRC(target, hidden.postLoadCRC);
     }
 
+    template <typename WriteFn>
+    static void EditHighestDetailLod(PKPackage& pkg, const CMChunkResourceHeader& header, WriteFn&& write)
+    {
+        EditTarget target = FindEditTarget(pkg, header);
+        CMChunk& descriptors = *target.lods.front().first;
+        CMChunk& buffers = *target.lods.front().second;
+        CMChunk* vertexList = buffers.FindChild(GenSub_VertexList);
+        CMChunk* indexList = buffers.FindChild(GenSub_IndexList);
+        if (!vertexList || !indexList)
+            throw std::runtime_error("RZGeometry: LOD is missing vertex or index lists for " + header.GetName());
+        std::vector<CMChunk*> meshChunks;
+        for (CMChunk& child : descriptors.children)
+            if (child.GetMaskedID() == Geo_GeomMesh)
+                meshChunks.push_back(&child);
+        if (meshChunks.empty())
+            throw std::runtime_error("RZGeometry: LOD has no mesh descriptors for " + header.GetName());
+        write(descriptors, *vertexList, *indexList, meshChunks);
+        for (size_t lod = 1; lod < target.lods.size(); ++lod)
+        {
+            auto* indices = target.lods[lod].second->FindChild(GenSub_IndexList);
+            if (indices)
+                std::fill(indices->data.begin(), indices->data.end(), uint8_t(0));
+        }
+        if (HasPostLoadCRC(target))
+        {
+            uint32_t crc = 0;
+            for (const CMChunk* indices : target.indexLists)
+                if (indices)
+                    crc = BUCRC().GenerateRaw(indices->data.data(), indices->data.size()) ^ (crc << 1 | crc >> 31);
+            SetPostLoadCRC(target, crc);
+        }
+    }
+
 private:
     friend class RZEnvironment;
     friend class RZGeometrySkin;
