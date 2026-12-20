@@ -10,6 +10,44 @@ from pkzfields import Package
 # Parameter offsets start at fixedSize, after the outer hash.
 # Layout hypotheses from deeot/include, checked against EOT Xbox records.
 LAYOUTS = {
+    "MovieInfo": "path:s _ _ index",
+    "EnemyAttack": "entries:a name:s",
+    "RewardParameters": "_ " * 8 + "name:s",
+    "HUDUpgradeBackgroundColors": "colors:c",
+    "WebOfChallengeColors": "colors0:c colors1:c",
+    "PatrolPoint": "duration:f mode animations:a flag links:a lookAt:a onMessage7a3b4ea9:a _ actionBits:w",
+    "PatrolPointNextPatrolPoint": "point weight",
+    "PatrolPointEventAnim": "flag animation",
+    "PatrolPointEventGoAggressive": "target",
+    "ArenaController": "waves:a _ _ _ _ actions20:a actions24:a",
+    "EnemyWave": "delay:f endEnemyCount nextDelay:f _ _ spawners:w start:a end:a",
+    "LightManager": "lights:w _ _ zone watchedObject _",
+    "SyncObjGroup": "members:w",
+    "Destructible": "_ _ gravityX:f gravityY:f gravityZ:f mass:f _ _ _ _ _ residualObject "
+                    "stages:a deactivateOnExplosion _ _ collisionGroup geometryActions damageGroups:w "
+                    "explosionSound hitSound _",
+    "DestructionStage": "hitPoints end:a",
+    "PatternLoader": "patterns:a _",
+    "Pattern": "timeEvents:a _ requirements:a _ _ _ name:s _ _ _ _ _ _",
+    "DebugGameText": "_ _ text:s _ _",
+    "FXPhysicObjectSpawner": "_ _ _ _ spawnPoints:a _ _ _",
+    "FXPhysicObjectSpawnPoint": "_ _ _ _ _ _ resources:w _ _ _",
+    "FXHeroMotionTrail": "_ _ _ indices:w",
+    "FXCloneMotionTrail": "_ _ indices:w",
+    "FXHeroLeveledMotionTrail": "_ _ indices0:w indices1:w indices2:w",
+    "ComboMoveBlock": "moves:w",
+    "DamageZone": "_ _ _ _ _ _ _ entries:w",
+    "RainChunkSpawnerManager": "_ _ _ chunks:w",
+    "PiPTVInfo": "entries:w",
+    "Simple3DObj": "_ " * 28 + "entries7c:w",
+    "Simple3DObjAnimated": "_ " * 28 + "entries7c:w",
+    "SurfaceTexture": "_ textures:w",
+    "Ragdoll": "_ " * 17 + "entries50:w",
+    "ChallengeWaypoint": "_ _ entries:w",
+    "MultiTentacleManager": "entries0:w entries1:w",
+    "FXEmitter": "_ " * 14 + "entries44:w",
+    "FXGravityControl": "items:a entries:w",
+    "SetSubWaypointStatusAction": "waypoints:w",
     "TimerTrigger": "showHud seconds:f expired:a stopped:a alternateClock progress:a",
     "CounterTrigger": "increment:a decrement:a steps:a clamp randomStart group",
     "MultiTimerTrigger": "startSeconds:f countUp steps:a",
@@ -61,9 +99,11 @@ def interpret(raw, kind, offset):
         key, _, form = label.partition(":")
         if key == "_":
             key = f"field_{12+4*i:02x}"
-        if form in ("a", "r"):
+        if form in ("a", "r", "w", "s", "c"):
             fields[key] = dict(relative=value >> 16, count=value & 65535,
                                destination=word(offset + 12 + i*4 + (value >> 16)))
+            if form in ("w", "s", "c"):
+                fields[key]["storage"] = {"w": "words", "s": "string", "c": "colors"}[form]
         elif form == "f":
             number = struct.unpack(">f", struct.pack(">I", value))[0]
             fields[key] = number if math.isfinite(number) else word(value)
@@ -90,13 +130,99 @@ def decode_params(data, classes, objects):
             result["values"] = [word(x) for x, in struct.iter_unpack(">I", data[4+fixed:4+total])]
             result["unparsed"] = ""
             return result
+    # Offsets are relative to the descriptor, including in nested records.
+    # Only consume a declared region at the current cursor. Never scan for
+    # plausible record headers inside opaque data.
+    regions = {}
+    candidates = {}
+
+    def header_at(pos):
+        if pos + 12 > total:
+            return False
+        size, tag = struct.unpack_from(">II", data, 4 + pos)
+        return size >= 12 and not size % 4 and pos + size <= total and word(tag) in classes
+
+    def infer(start):
+        # Require both a reference and an independent end boundary. Leave
+        # ambiguous spans untouched. The manifest marks these as inferred.
+        matches = []
+        for owner, field, count in candidates.get(start, ()):
+            if count:
+                storage = "words"
+                end = start + count * 4
+            else:
+                storage = "string"
+                nul = data.find(b"\0", 4+start, 4+total)
+                if nul <= 4+start:
+                    continue
+                end = min(total, nul & ~3)
+            if end == total or end in candidates or end in regions or header_at(end):
+                matches.append((owner, field, storage, count))
+        return matches[0] if len(matches) == 1 else None
+
+    def register(fields, owner):
+        for index, (field, descriptor) in enumerate(fields.items()):
+            if field.startswith("field_") and isinstance(descriptor, str):
+                at = owner + 12 + 4 * index
+                displacement, n = struct.unpack_from(">HH", data, 4 + at)
+                dest = at + displacement
+                if (dest >= owner + 12 + 4 * len(fields) and not dest % 4
+                        and dest < total and dest + 4*n <= total):
+                    candidates.setdefault(dest, []).append((owner, field, n))
+            if not isinstance(descriptor, dict) or "storage" not in descriptor:
+                continue
+            start = int(descriptor["destination"], 16)
+            storage = descriptor["storage"]
+            count = descriptor["count"]
+            if start < fixed or start >= total or start % 4 or not descriptor["relative"]:
+                continue
+            if storage == "colors" and (not count or start + 16 * count > total):
+                continue
+            if storage == "words" and (not count or start + 4 * count > total):
+                continue
+            regions[start] = (owner, field, storage, count)
+
+    register(result["fields"], 0)
     cursor = fixed
-    while cursor + 12 <= total:
+    while cursor < total:
+        region_info = regions.get(cursor)
+        if region_info is None and not header_at(cursor):
+            region_info = infer(cursor)
+        if region_info is not None:
+            owner, field, storage, count = region_info
+            region = dict(offset=word(cursor), owner=word(owner), field=field,
+                          inferred=cursor not in regions)
+            if storage == "colors":
+                end = cursor + 16 * count
+                colors = list(struct.iter_unpack(">4f", data[4+cursor:4+end]))
+                if not all(math.isfinite(channel) for color in colors for channel in color):
+                    break
+                region["colors"] = colors
+            elif storage == "words":
+                end = cursor + 4 * count
+                region["words"] = [word(x) for x, in struct.iter_unpack(">I", data[4+cursor:4+end])]
+            else:
+                nul = data.find(b"\0", 4+cursor, 4+total)
+                if nul < 0:
+                    break
+                raw = data[4+cursor:nul]
+                if not raw.isascii() or not all(32 <= c <= 126 or c in (9, 10, 13) for c in raw):
+                    break
+                end = min(total, ((nul - 4) + 4) & ~3)
+                if any(data[nul+1:4+end]):
+                    break
+                region.update(text=raw.decode("ascii"), terminators=4+end-nul)
+            result.setdefault("regions", []).append(region)
+            cursor = end
+            continue
+        if cursor + 12 > total:
+            break
         size, tag, unknown = struct.unpack_from(">III", data, cursor+4)
         name = classes.get(word(tag))
         if not name or size < 12 or size % 4 or cursor + size > total:
             break
         fields = interpret(data[cursor+16:cursor+4+size], name, cursor)
+        register(fields, cursor)
         record = dict(offset=word(cursor), type=name, classId=word(tag), unknown=word(unknown), fields=fields)
         if name == "EventBlock" and "target" in fields:
             record["targetNames"] = objects.get(fields["target"], [])
@@ -140,9 +266,26 @@ def encode(record):
         raise ValueError("unsupported logic format")
     fields = encode_fields(record["fields"])
     extra = bytearray()
-    for child in record["records"]:
+    parts = record["records"]
+    if record.get("regions"):
+        parts = sorted(parts + record["regions"], key=lambda part: int(part["offset"], 16))
+    for child in parts:
         if int(child["offset"], 16) != 12 + len(fields) + len(extra):
             raise ValueError("unexpected parameter record offset")
+        if "colors" in child:
+            for color in child["colors"]:
+                extra.extend(struct.pack(">4f", *color))
+            continue
+        if "words" in child:
+            for value in child["words"]:
+                extra.extend(struct.pack(">I", int(value, 16)))
+            continue
+        if "text" in child:
+            terminators = child["terminators"]
+            if not 1 <= terminators <= 4:
+                raise ValueError("invalid string padding")
+            extra.extend(child["text"].encode("ascii") + bytes(terminators))
+            continue
         payload = encode_fields(child["fields"])
         extra.extend(struct.pack(">III", 12+len(payload), int(child["classId"], 16),
                                  int(child["unknown"], 16)))
@@ -162,16 +305,18 @@ def events(record):
 
     def walk(fields, prefix, depth):
         for key, array in fields.items():
-            if not isinstance(array, dict) or not array["count"]:
+            if not isinstance(array, dict) or not array["count"] or "storage" in array:
                 continue
             at = int(array["destination"], 16)
-            for _ in range(array["count"]):
+            for index in range(array["count"]):
                 child = children.get(at)
                 if not child:
                     break
                 args = child["fields"]
                 if child["type"] == "EventBlock":
                     routes[child["offset"]] = prefix + key
+                elif child["type"] in ("EnemyWave", "DestructionStage") and depth == 0:
+                    walk(args, f"{key}[{index}].", depth + 1)
                 elif child["type"] in ("IndexEvent", "TimedEvent") and depth == 0:
                     value = args.get("threshold", args.get("time"))
                     if "threshold" in args:

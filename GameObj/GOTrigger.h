@@ -31,6 +31,8 @@ namespace GOTrigger
     {
         uint32_t target;
         Action action;
+        // Inline words only. Nested action payloads need their own fixups.
+        std::vector<uint32_t> words{};
     };
 
     struct Object
@@ -40,6 +42,8 @@ namespace GOTrigger
         uint32_t languageMask = 31;
         uint32_t flags = 1;
         uint32_t blockId = PrivateBlock;
+        // Extra (resource type, resource ID) pairs for external dependencies.
+        std::vector<std::pair<uint32_t, uint32_t>> references{};
     };
 
     struct CounterStep
@@ -62,7 +66,7 @@ namespace GOTrigger
         struct Parameters
         {
             CMChunk leaf = CMChunk::Leaf(GenSub_ParamBlock, 6, {});
-            std::vector<std::pair<size_t, Action>> arguments;
+            std::vector<std::pair<size_t, Event>> arguments;
 
             Parameters(uint32_t blockId, uint32_t size, uint32_t type)
             {
@@ -101,7 +105,7 @@ namespace GOTrigger
                 {
                     Header(20, 0x4F698746); // EventBlock
                     leaf.Append<uint32_t>(event.target);
-                    arguments.emplace_back(Size(), event.action);
+                    arguments.emplace_back(Size(), event);
                     leaf.Append<uint32_t>(0);
                 }
             }
@@ -111,7 +115,12 @@ namespace GOTrigger
                 for (const auto& arg : arguments)
                 {
                     Array(arg.first, 0);
-                    Header(12, static_cast<uint32_t>(arg.second));
+                    const Event& event = arg.second;
+                    if (event.words.size() > (UINT32_MAX - 12 - Size()) / 4)
+                        throw std::length_error("Action exceeds parameter block size");
+                    Header(12 + 4 * static_cast<uint32_t>(event.words.size()), static_cast<uint32_t>(event.action));
+                    for (uint32_t value : event.words)
+                        leaf.Append<uint32_t>(value);
                 }
                 Set(8, static_cast<uint32_t>(Size()));
                 leaf.length = leaf.data.size();
@@ -151,6 +160,11 @@ namespace GOTrigger
             auto& refs = go.insert(CMChunk::Leaf(GenSub_RefResourceArray, 1, {}));
             refs.Append<uint32_t>(kCMResourceType_LogicCode);
             refs.Append<uint32_t>(logicId);
+            for (const auto& ref : object.references)
+            {
+                refs.Append<uint32_t>(ref.first);
+                refs.Append<uint32_t>(ref.second);
+            }
             return resource;
         }
 

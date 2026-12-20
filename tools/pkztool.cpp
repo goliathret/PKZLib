@@ -10,6 +10,7 @@
 
 #include "../BaseUtils/BUDecompress.h"
 #include "../Package/CMChunk.h"
+#include "../GameObj/GOEncounter.h"
 #include "../Package/CMChunkTypes.h"
 #include "../Package/PKChunkBuilders.h"
 #include "../Package/PKPackage.h"
@@ -474,10 +475,66 @@ namespace
         return 0;
     }
 
+    int Encounters(const std::string& path)
+    {
+        if (gLittleEndian)
+            throw std::invalid_argument("encounters requires EOT Xbox 360 data");
+        PKPackage pkg;
+        pkg.ReadFromFile(path);
+        size_t patrols = 0, arenas = 0;
+        for (const auto& root : pkg.rootChunks)
+        {
+            root.ForEachDescendant([&](const CMChunk& resource) {
+                if (resource.GetMaskedID() != GenSub_Resource)
+                    return;
+                const auto* header = resource.FindChild(GenSub_ResourceHeader);
+                const auto* go = resource.FindChild(GO_Header);
+                if (!header || !go)
+                    return;
+                for (const auto* logic : go->FindChildren(GO_Logic))
+                {
+                    const auto* block = logic->FindChild(GenSub_ParamBlock);
+                    if (!block || block->data.size() < 16)
+                        continue;
+                    size_t cursor = 8;
+                    const auto tag = block->Read<uint32_t>(cursor);
+                    if (tag == GOEncounter::PatrolPoint::ClassId)
+                    {
+                        auto point = GOEncounter::PatrolPoint::Load(*block);
+                        std::printf("PatrolPoint %s mask=%08X actions=%zu\n",
+                                    CMChunkResourceHeader(*header).GetName().c_str(), point.ActionMask(),
+                                    point.onMessage7A3B4EA9.size());
+                        for (const auto& link : point.links)
+                            std::printf("  next=%08X weight=%u\n", link.point, link.weight);
+                        ++patrols;
+                    }
+                    else if (tag == GOEncounter::Arena::ClassId)
+                    {
+                        auto arena = GOEncounter::Arena::Load(*block);
+                        std::printf("ArenaController %s waves=%zu\n", CMChunkResourceHeader(*header).GetName().c_str(),
+                                    arena.waves.size());
+                        for (const auto& wave : arena.waves)
+                        {
+                            std::printf("  delay=%g count=%d nextDelay=%g start=%zu end=%zu spawners=",
+                                        wave.delay, wave.endEnemyCount, wave.nextDelay, wave.start.size(), wave.end.size());
+                            for (auto id : wave.spawners)
+                                std::printf(" %08X", id);
+                            std::printf("\n");
+                        }
+                        ++arenas;
+                    }
+                }
+            });
+        }
+        std::printf("Verified %zu patrol and %zu arena parameter blocks\n", patrols, arenas);
+        return 0;
+    }
+
     int Usage()
     {
         std::fprintf(stderr,
                      "pkztool [--le] [-g|--game NAME] <command> ...\n"
+                     "  encounters <file>                    verify Xbox patrol and arena parameters\n"
                      "  info <file>\n  tree <file> [maxDepth]\n  unpack <in.pkz> <out.pak>\n"
                      "  pack <in.pak> <out.pkz> [level]\n  roundtrip <file>\n  strings <file> [tableName]\n"
                      "  export-strings <file> <out.tsv> [langMask]  append one language's tables as rows\n"
@@ -524,6 +581,7 @@ int main(int argc, char** argv)
             return Usage();
         const std::string cmd = argv[i++];
         const int rest = argc - i;
+        if (cmd == "encounters" && rest == 1) return Encounters(argv[i]);
         if (cmd == "info" && rest >= 1) return Info(argv[i]);
         if (cmd == "tree" && rest >= 1) return Tree(argv[i], rest >= 2 ? std::atoi(argv[i + 1]) : 3);
         if (cmd == "unpack" && rest >= 2) return Unpack(argv[i], argv[i + 1]);

@@ -91,6 +91,10 @@ endif()
 
 if(PKZLIB_BUILD_TESTS)
     enable_testing()
+    add_executable(pkzlib_encounter_test tests/encounter_test.cpp)
+    target_link_libraries(pkzlib_encounter_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_encounter COMMAND pkzlib_encounter_test)
+
     add_executable(pkzlib_insert_test tests/insert_test.cpp)
     target_link_libraries(pkzlib_insert_test PRIVATE pkzlib)
     add_test(NAME pkzlib_insert COMMAND pkzlib_insert_test)

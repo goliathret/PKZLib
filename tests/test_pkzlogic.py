@@ -40,3 +40,30 @@ assert mixed["records"][0]["action"] == "ExampleAction"
 assert encode(mixed) == gap
 struct.pack_into(">HH", gap, 56, 0xffff, 0)
 assert decode_params(gap, names, {})["records"][0]["action"] is None
+
+# Named word arrays may precede more nested records.
+interleaved = struct.pack(">12I", 1, 16, 4, 44, 0x40002, 7, 12, 20, 5, 0, 9, 3)
+layouts = {**names, "0x00000004": "SyncObjGroup", "0x00000005": "PatrolPointNextPatrolPoint"}
+region = dict(format="parameters-v6", **decode_params(interleaved, layouts, {}))
+assert region["regions"][0]["words"] == ["0x00000007", "0x0000000c"]
+assert not region["regions"][0]["inferred"]
+assert region["records"][0]["fields"]["weight"] == "0x00000003"
+assert encode(region) == interleaved
+inferred = decode_params(interleaved, {"0x00000005": "PatrolPointNextPatrolPoint"}, {})
+assert inferred["regions"][0]["inferred"]
+assert encode(dict(format="parameters-v6", **inferred)) == interleaved
+
+# A relative offset into an opaque tail alone is insufficient evidence.
+invalid = bytearray(interleaved)
+struct.pack_into(">I", invalid, 16, 0x40001)
+assert decode_params(invalid, names, {})["unparsed"]
+for value in (b"Gate\0\0\0\0", b"Exit 01\0"):
+    raw = struct.pack(">5I", 2, 16, 7, 16 + len(value), 4 << 16) + value
+    result = decode_params(raw, {"0x00000007": "MovieInfo"}, {})
+    assert result["regions"][0]["text"] == value.rstrip(b"\0").decode()
+    assert encode(dict(format="parameters-v6", **result)) == raw
+
+colors = struct.pack(">5I4f", 1, 16, 7, 32, 0x40001, 0.25, 0.5, 0.75, 1.0)
+result = decode_params(colors, {"0x00000007": "HUDUpgradeBackgroundColors"}, {})
+assert result["regions"][0]["colors"][0][1] == 0.5
+assert encode(dict(format="parameters-v6", **result)) == colors
