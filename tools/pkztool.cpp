@@ -10,7 +10,7 @@
 
 #include "../BaseUtils/BUDecompress.h"
 #include "../Package/CMChunk.h"
-#include "../GameObj/GOEncounter.h"
+#include "../GameObj/GOSpawner.h"
 #include "../Package/CMChunkTypes.h"
 #include "../Package/PKChunkBuilders.h"
 #include "../Package/PKPackage.h"
@@ -481,7 +481,7 @@ namespace
             throw std::invalid_argument("encounters requires EOT Xbox 360 data");
         PKPackage pkg;
         pkg.ReadFromFile(path);
-        size_t patrols = 0, arenas = 0;
+        size_t patrols = 0, arenas = 0, spawners = 0;
         for (const auto& root : pkg.rootChunks)
         {
             root.ForEachDescendant([&](const CMChunk& resource) {
@@ -501,6 +501,8 @@ namespace
                     if (tag == GOEncounter::PatrolPoint::ClassId)
                     {
                         auto point = GOEncounter::PatrolPoint::Load(*block);
+                        auto obj = GOEncounter::InlineObject::Load(resource);
+                        obj.Verify(resource, point.BuildParameters(obj.object.blockId));
                         std::printf("PatrolPoint %s mask=%08X actions=%zu\n",
                                     CMChunkResourceHeader(*header).GetName().c_str(), point.ActionMask(),
                                     point.onMessage7A3B4EA9.size());
@@ -511,6 +513,8 @@ namespace
                     else if (tag == GOEncounter::Arena::ClassId)
                     {
                         auto arena = GOEncounter::Arena::Load(*block);
+                        auto obj = GOEncounter::InlineObject::Load(resource);
+                        obj.Verify(resource, arena.BuildParameters(obj.object.blockId));
                         std::printf("ArenaController %s waves=%zu\n", CMChunkResourceHeader(*header).GetName().c_str(),
                                     arena.waves.size());
                         for (const auto& wave : arena.waves)
@@ -523,10 +527,23 @@ namespace
                         }
                         ++arenas;
                     }
+                    else if (tag == GOEncounter::Spawner::ClassId)
+                    {
+                        auto spawner = GOEncounter::Spawner::Load(*block);
+                        auto obj = GOEncounter::InlineObject::Load(resource);
+                        obj.Verify(resource, spawner.BuildParameters(obj.object.blockId));
+                        std::printf("Spawner %s id=%08X logic=%08X enemyClass=%u spawn=%zu removed=%zu\n",
+                                    obj.object.name.c_str(), obj.object.id, obj.logicId, spawner.enemyClass,
+                                    spawner.onSpawn.size(), spawner.onRemoved.size());
+                        if (auto ids = GOEncounter::Spawner::LookupChild(spawner.enemyClass))
+                            std::printf("  prototype=%08X resourceA=%08X resourceB=%08X\n",
+                                        ids->prototype, ids->resourceA, ids->resourceB);
+                        ++spawners;
+                    }
                 }
             });
         }
-        std::printf("Verified %zu patrol and %zu arena parameter blocks\n", patrols, arenas);
+        std::printf("Verified %zu patrol, %zu arena and %zu spawner resources\n", patrols, arenas, spawners);
         return 0;
     }
 
@@ -534,7 +551,7 @@ namespace
     {
         std::fprintf(stderr,
                      "pkztool [--le] [-g|--game NAME] <command> ...\n"
-                     "  encounters <file>                    verify Xbox patrol and arena parameters\n"
+                     "  encounters <file>                    verify Xbox patrol, arena and spawner resources\n"
                      "  info <file>\n  tree <file> [maxDepth]\n  unpack <in.pkz> <out.pak>\n"
                      "  pack <in.pak> <out.pkz> [level]\n  roundtrip <file>\n  strings <file> [tableName]\n"
                      "  export-strings <file> <out.tsv> [langMask]  append one language's tables as rows\n"

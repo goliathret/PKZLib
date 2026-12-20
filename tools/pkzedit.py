@@ -12,6 +12,7 @@ from pkzlogic import catalog, decode_params, encode, events, text, word
 
 # Only no-argument actions whose receivers are known. Targets stay package-local.
 RECEIVERS = {
+    "StartSpawnerAction": ("Spawner",),
     "StartArenaControllerAction": ("ArenaController",),
     "StopArenaControllerAction": ("ArenaController",),
     "ResetArenaControllerAction": ("ArenaController",),

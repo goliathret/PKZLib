@@ -80,6 +80,14 @@ namespace GOEncounter
                     Event event{Read(at + 12), static_cast<GOTrigger::Action>(Read(arg + 4))};
                     for (size_t i = 12; i < size; i += 4)
                         event.words.push_back(Read(arg + i));
+                    if (event.action == GOTrigger::Action::RegisterCamera && size == 32 && event.words[1])
+                    {
+                        const size_t nested = Target(arg + 16);
+                        if (Read(nested) != 20 || Read(nested + 4) != 0x95684B29 || Read(nested + 8))
+                            throw std::invalid_argument("Invalid camera animation");
+                        event.camera = GOTrigger::CameraAnimation{Read(nested + 12), Read(nested + 16)};
+                        event.words[1] = 0;
+                    }
                     result.push_back(std::move(event));
                 });
                 return result;
@@ -99,6 +107,73 @@ namespace GOEncounter
                 throw std::invalid_argument("Unsupported encounter layout, retain original bytes");
         }
     }
+
+    // Preserve identity, placement and dependency order independently of
+    // the parameter type. Some runtime classes share one parameter layout.
+    struct InlineObject
+    {
+        Object object;
+        uint32_t logicId;
+
+        static InlineObject Load(const CMChunk& resource)
+        {
+            auto child = [](const CMChunk& parent, uint32_t type) -> const CMChunk& {
+                const auto* found = parent.FindChild(type);
+                if (!found)
+                    throw std::invalid_argument("Missing inline object chunk");
+                return *found;
+            };
+            const CMChunkResourceHeader header(child(resource, GenSub_ResourceHeader));
+            const auto& go = child(resource, GO_Header);
+            const auto& info = child(child(go, GO_Type), GO_Type_Info);
+            const auto& logic = child(go, GO_Logic);
+            const auto& refs = child(go, GenSub_RefResourceArray);
+            if (resource.isLittleEndian || info.version != 18 || info.data.size() != 84 ||
+                header.GetRawResourceType() != 0x101 || refs.data.size() % 8)
+                throw std::invalid_argument("Unsupported inline object");
+            size_t pos = 0;
+            if (info.Read<uint32_t>(pos) != 0x101)
+                throw std::invalid_argument("Expected a logic object");
+            Object obj{header.GetCRC(), header.GetName(), header.GetLanguageMask()};
+            for (auto& value : obj.transform)
+                value = info.Read<float>(pos);
+            obj.flags = info.Read<uint32_t>(pos);
+            obj.parent = info.Read<uint32_t>(pos);
+            obj.parentBone = info.Read<uint32_t>(pos);
+            obj.linkedResource = info.Read<uint32_t>(pos);
+            pos = 0;
+            obj.blockId = child(logic, GenSub_ParamBlock).Read<uint32_t>(pos);
+            pos = 0;
+            const uint32_t id = child(logic, Logic_FrequencyParams).Read<uint32_t>(pos);
+            bool found = false;
+            pos = 0;
+            while (pos < refs.data.size())
+            {
+                auto type = refs.Read<uint32_t>(pos);
+                auto key = refs.Read<uint32_t>(pos);
+                if (!found && type == kCMResourceType_LogicCode && key == id)
+                {
+                    obj.logicReferenceIndex = obj.references.size();
+                    found = true;
+                }
+                else
+                    obj.references.emplace_back(type, key);
+            }
+            if (!found)
+                throw std::invalid_argument("Missing logic reference");
+            return {std::move(obj), id};
+        }
+
+        void Verify(const CMChunk& source, CMChunk parameters) const
+        {
+            auto rebuilt = GOTrigger::detail::Resource(object, logicId, std::move(parameters));
+            std::vector<uint8_t> expected, actual;
+            source.Write(expected, false);
+            rebuilt.Write(actual, false);
+            if (expected != actual)
+                throw std::invalid_argument("Unsupported inline layout for " + object.name);
+        }
+    };
 
     struct PatrolPoint
     {

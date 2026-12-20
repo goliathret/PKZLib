@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <optional>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +21,8 @@ namespace GOTrigger
 
     enum class Action : uint32_t
     {
+        StartSpawner = 0x57058C20,
+        RegisterCamera = 0x2F91EE94,
         StartTimer = 0x2BF9B5EB,
         StopTimer = 0x17531F2E,
         IncrementCounter = 0xCD20458C,
@@ -32,12 +36,19 @@ namespace GOTrigger
         DeactivateArena = 0x30D13289
     };
 
+    struct CameraAnimation
+    {
+        uint32_t field0C = 0;
+        uint32_t field10 = UINT32_MAX;
+    };
+
     struct Event
     {
         uint32_t target;
         Action action;
-        // Inline words only. Nested action payloads need their own fixups.
+        // A camera reference is patched after all sibling actions are placed.
         std::vector<uint32_t> words{};
+        std::optional<CameraAnimation> camera{};
     };
 
     struct Object
@@ -49,6 +60,9 @@ namespace GOTrigger
         uint32_t blockId = PrivateBlock;
         // Extra (resource type, resource ID) pairs for external dependencies.
         std::vector<std::pair<uint32_t, uint32_t>> references{};
+        std::array<float, 16> transform{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+        uint32_t parent = UINT32_MAX, parentBone = UINT32_MAX, linkedResource = UINT32_MAX;
+        size_t logicReferenceIndex = 0;
     };
 
     struct CounterStep
@@ -117,15 +131,31 @@ namespace GOTrigger
 
             CMChunk Finish()
             {
+                std::vector<std::pair<size_t, CameraAnimation>> cameras;
                 for (const auto& arg : arguments)
                 {
                     Array(arg.first, 0);
                     const Event& event = arg.second;
+                    if (event.action == Action::RegisterCamera && event.words.size() == 5 && event.words[1])
+                        throw std::invalid_argument("Use Event::camera for the nested animation");
+                    if (event.camera)
+                    {
+                        if (event.action != Action::RegisterCamera || event.words.size() != 5)
+                            throw std::invalid_argument("Unexpected camera action layout");
+                        cameras.emplace_back(Size() + 16, *event.camera);
+                    }
                     if (event.words.size() > (UINT32_MAX - 12 - Size()) / 4)
                         throw std::length_error("Action exceeds parameter block size");
                     Header(12 + 4 * static_cast<uint32_t>(event.words.size()), static_cast<uint32_t>(event.action));
                     for (uint32_t value : event.words)
                         leaf.Append<uint32_t>(value);
+                }
+                for (const auto& camera : cameras)
+                {
+                    Array(camera.first, 0);
+                    Header(20, 0x95684B29);
+                    leaf.Append<uint32_t>(camera.second.field0C);
+                    leaf.Append<uint32_t>(camera.second.field10);
                 }
                 Set(8, static_cast<uint32_t>(Size()));
                 leaf.length = leaf.data.size();
@@ -144,11 +174,12 @@ namespace GOTrigger
             auto& go = resource.insert(CMChunk::Container(GO_Header, 2));
             auto& info = go.insert(CMChunk::Container(GO_Type, 1)).insert(CMChunk::Leaf(GO_Type_Info, 18, {}));
             info.Append<uint32_t>(0x101);
-            for (unsigned i = 0; i < 16; ++i)
-                info.Append<float>(i % 5 == 0 ? 1.0f : 0.0f);
+            for (float value : object.transform)
+                info.Append<float>(value);
             info.Append<uint32_t>(object.flags);
-            for (unsigned i = 0; i < 3; ++i)
-                info.Append<uint32_t>(UINT32_MAX);
+            info.Append<uint32_t>(object.parent);
+            info.Append<uint32_t>(object.parentBone);
+            info.Append<uint32_t>(object.linkedResource);
 
             auto& logic = go.insert(CMChunk::Container(GO_Logic, 3));
             auto& freq = logic.insert(CMChunk::Leaf(Logic_FrequencyParams, 2, {}));
@@ -163,12 +194,20 @@ namespace GOTrigger
             freq.Append<float>(0);
             logic.insert(std::move(parameters));
             auto& refs = go.insert(CMChunk::Leaf(GenSub_RefResourceArray, 1, {}));
-            refs.Append<uint32_t>(kCMResourceType_LogicCode);
-            refs.Append<uint32_t>(logicId);
-            for (const auto& ref : object.references)
+            if (object.logicReferenceIndex > object.references.size())
+                throw std::invalid_argument("Invalid logic reference position");
+            for (size_t i = 0; i <= object.references.size(); ++i)
             {
-                refs.Append<uint32_t>(ref.first);
-                refs.Append<uint32_t>(ref.second);
+                if (i == object.logicReferenceIndex)
+                {
+                    refs.Append<uint32_t>(kCMResourceType_LogicCode);
+                    refs.Append<uint32_t>(logicId);
+                }
+                if (i < object.references.size())
+                {
+                    refs.Append<uint32_t>(object.references[i].first);
+                    refs.Append<uint32_t>(object.references[i].second);
+                }
             }
             return resource;
         }

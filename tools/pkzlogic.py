@@ -19,6 +19,8 @@ LAYOUTS = {
     "PatrolPointNextPatrolPoint": "point weight",
     "PatrolPointEventAnim": "flag animation",
     "PatrolPointEventGoAggressive": "target",
+    "Spawner": "_ animation target object18 preAnimation preAnimationMode templateObject onRemoved:a onSpawn:a enemyClass "
+               "object34 object38 onPreSpawn:a _ _ _ animationMode replaceActive onMessage4986c308:a onMessage6ad3baec:a",
     "ArenaController": "waves:a _ _ _ repeatSpawns onFinish:a onStart:a",
     "EnemyWave": "delay:f endEnemyCount nextDelay:f _ _ spawners:w start:a end:a",
     "LightManager": "lights:w _ _ zone watchedObject _",
