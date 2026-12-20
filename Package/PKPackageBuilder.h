@@ -30,6 +30,7 @@ public:
     std::vector<RZFont> fonts;
     std::vector<RZHudWindow> windows;
     std::vector<RZTextStyle> textStyles;
+    std::vector<CMChunk> gameObjects;
 
     PKPackage Build() const
     {
@@ -78,7 +79,7 @@ private:
         struct Slot { uint32_t id; uint16_t version; };
         static const Slot kOrder[] = {
             { Gen_StringTableLibrary, 4 }, { Gen_TextureLibrary, 2 },      { Gen_FontLibrary, 4 },
-            { Gen_TextStyleLibrary, 2 },   { Gen_HierarchyLibrary, 3 },    { Gen_AudioCategoryLibrary, 4 },
+            { Gen_TextStyleLibrary, 2 },   { Gen_EnvironmentLibrary, 2 }, { Gen_HierarchyLibrary, 3 },    { Gen_AudioCategoryLibrary, 4 },
             { Gen_AudioRPCLibrary, 4 },    { Gen_AudioSoundLibrary, 4 },   { Gen_AudioCueLibrary, 4 },
             { Gen_AudioReverbLibrary, 2 }, { Gen_ParticleLibrary, 4 },     { Gen_HUDLibrary, 4 },
             { Gen_FoliageLibrary, 4 },     { Gen_CutSceneLibrary, 4 },     { Gen_MotionTrailLibrary, 4 },
@@ -88,6 +89,19 @@ private:
         };
         for (const Slot& slot : kOrder)
         {
+            // Keep existing non-logic builds unchanged. EOT logic packages
+            // carry an environment library and omit unused texture libraries.
+            if (slot.id == Gen_EnvironmentLibrary && gameObjects.empty())
+                continue;
+            if (slot.id == Gen_TextureLibrary && textures.empty() && !gameObjects.empty())
+                continue;
+            if (slot.id == Gen_GameObjLibrary && !gameObjects.empty())
+            {
+                if (littleEndian)
+                    throw std::invalid_argument("Xbox game objects require big-endian output");
+                root.insert(PKChunkBuilders::GameObjects(gameObjects));
+                continue;
+            }
             if (slot.id == Gen_StringTableLibrary)
             {
                 root.AddChild(RZStringTable::BuildLibrary(stringTables, littleEndian));

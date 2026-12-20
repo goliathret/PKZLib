@@ -1,0 +1,231 @@
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "../Resource/ResourceHeader.h"
+
+// EOT Xbox 360 inline logic objects. Resource IDs, runtime logic IDs and
+// parameter class IDs are distinct namespaces.
+namespace GOTrigger
+{
+    constexpr uint32_t Self = 0x80000001;
+    constexpr uint32_t PrivateBlock = UINT32_MAX;
+
+    enum class Action : uint32_t
+    {
+        StartTimer = 0x2BF9B5EB,
+        StopTimer = 0x17531F2E,
+        IncrementCounter = 0xCD20458C,
+        DecrementCounter = 0x58E4D414,
+        ResetCounter = 0x062C6F19,
+        EnableRelay = 0xF8D0A74E
+    };
+
+    struct Event
+    {
+        uint32_t target;
+        Action action;
+    };
+
+    struct Object
+    {
+        uint32_t id;
+        std::string name;
+        uint32_t languageMask = 31;
+        uint32_t flags = 1;
+        uint32_t blockId = PrivateBlock;
+    };
+
+    struct CounterStep
+    {
+        uint32_t threshold;
+        std::vector<Event> actions;
+    };
+
+    struct TimedStep
+    {
+        float time;
+        std::vector<Event> actions;
+        bool frames = false;
+    };
+
+    namespace detail
+    {
+        // All descriptor offsets are relative to the descriptor itself.
+        // Parameter offsets exclude the leading block ID.
+        struct Parameters
+        {
+            CMChunk leaf = CMChunk::Leaf(GenSub_ParamBlock, 6, {});
+            std::vector<std::pair<size_t, Action>> arguments;
+
+            Parameters(uint32_t blockId, uint32_t size, uint32_t type)
+            {
+                leaf.Append<uint32_t>(blockId);
+                leaf.Append<uint32_t>(size);
+                leaf.Append<uint32_t>(type);
+                leaf.data.resize(4 + size);
+            }
+
+            void Set(size_t offset, uint32_t value)
+            {
+                for (size_t i = 0; i < 4; ++i)
+                    leaf.data.at(4 + offset + i) = static_cast<uint8_t>(value >> (24 - 8 * i));
+            }
+
+            size_t Size() const { return leaf.data.size() - 4; }
+
+            void Array(size_t offset, size_t count)
+            {
+                if (offset > Size() || Size() - offset > UINT16_MAX || count > UINT16_MAX)
+                    throw std::length_error("GameLogic array exceeds 16-bit range");
+                Set(offset, static_cast<uint32_t>(((Size() - offset) << 16) | count));
+            }
+
+            void Header(uint32_t size, uint32_t type)
+            {
+                leaf.Append<uint32_t>(size);
+                leaf.Append<uint32_t>(type);
+                leaf.Append<uint32_t>(0);
+            }
+
+            void Events(size_t offset, const std::vector<Event>& events)
+            {
+                Array(offset, events.size());
+                for (const Event& event : events)
+                {
+                    Header(20, 0x4F698746); // EventBlock
+                    leaf.Append<uint32_t>(event.target);
+                    arguments.emplace_back(Size(), event.action);
+                    leaf.Append<uint32_t>(0);
+                }
+            }
+
+            CMChunk Finish()
+            {
+                for (const auto& arg : arguments)
+                {
+                    Array(arg.first, 0);
+                    Header(12, static_cast<uint32_t>(arg.second));
+                }
+                Set(8, static_cast<uint32_t>(Size()));
+                leaf.length = leaf.data.size();
+                return std::move(leaf);
+            }
+        };
+
+        inline CMChunk Resource(const Object& object, uint32_t logicId, CMChunk parameters)
+        {
+            if (object.id == 0 || object.id == Self || object.id == UINT32_MAX ||
+                object.name.empty() || object.name.size() >= 64 || object.name.find('\0') != std::string::npos)
+                throw std::invalid_argument("Invalid GameLogic object identity");
+            CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
+            resource.insert(CMChunkResourceHeader::Build(object.id, 0x101, object.languageMask, 0, 0,
+                                                         UINT32_MAX, object.name));
+            auto& go = resource.insert(CMChunk::Container(GO_Header, 2));
+            auto& info = go.insert(CMChunk::Container(GO_Type, 1)).insert(CMChunk::Leaf(GO_Type_Info, 18, {}));
+            info.Append<uint32_t>(0x101);
+            for (unsigned i = 0; i < 16; ++i)
+                info.Append<float>(i % 5 == 0 ? 1.0f : 0.0f);
+            info.Append<uint32_t>(object.flags);
+            for (unsigned i = 0; i < 3; ++i)
+                info.Append<uint32_t>(UINT32_MAX);
+
+            auto& logic = go.insert(CMChunk::Container(GO_Logic, 3));
+            auto& freq = logic.insert(CMChunk::Leaf(Logic_FrequencyParams, 2, {}));
+            freq.Append<uint32_t>(logicId);
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                freq.Append<uint32_t>(0);
+                freq.Append<uint32_t>(36);
+                for (float value : {0.f, 0.f, 50.f, 0.f, 100.f, 0.f, 0.f})
+                    freq.Append<float>(value);
+            }
+            freq.Append<float>(0);
+            logic.insert(std::move(parameters));
+            auto& refs = go.insert(CMChunk::Leaf(GenSub_RefResourceArray, 1, {}));
+            refs.Append<uint32_t>(kCMResourceType_LogicCode);
+            refs.Append<uint32_t>(logicId);
+            return resource;
+        }
+
+        inline uint32_t FloatBits(float value)
+        {
+            uint32_t bits;
+            std::memcpy(&bits, &value, sizeof(bits));
+            return bits;
+        }
+    }
+
+    inline CMChunk Timer(const Object& object, float seconds, const std::vector<Event>& expired,
+                         const std::vector<Event>& stopped = {}, bool showHud = false, bool alternateClock = false)
+    {
+        if (!std::isfinite(seconds) || seconds <= 0)
+            throw std::invalid_argument("Timer requires a positive duration");
+        detail::Parameters params(object.blockId, 36, 0xFB133BD8);
+        params.Set(12, showHud);
+        params.Set(16, detail::FloatBits(seconds));
+        params.Events(20, expired);
+        params.Events(24, stopped);
+        params.Set(28, alternateClock);
+        params.Array(32, 0);
+        return detail::Resource(object, 0xCFDD3DEC, params.Finish());
+    }
+
+    inline CMChunk Counter(const Object& object, const std::vector<CounterStep>& steps,
+                           const std::vector<Event>& increment = {}, const std::vector<Event>& decrement = {},
+                           bool clamp = false, bool randomStart = false, uint32_t group = 1)
+    {
+        if (steps.empty())
+            throw std::invalid_argument("Counter requires steps");
+        detail::Parameters params(object.blockId, 36, 0x34327107);
+        params.Events(12, increment);
+        params.Events(16, decrement);
+        params.Array(20, steps.size());
+        params.Set(24, clamp);
+        params.Set(28, randomStart);
+        params.Set(32, group);
+        const size_t start = params.Size();
+        uint32_t previous = 0;
+        for (const auto& step : steps)
+        {
+            if (step.threshold <= previous || step.threshold > INT32_MAX)
+                throw std::invalid_argument("Counter requires increasing positive thresholds");
+            previous = step.threshold;
+            params.Header(20, 0x43978E3B); // IndexEvent
+            params.leaf.Append<uint32_t>(step.threshold);
+            params.leaf.Append<uint32_t>(0);
+        }
+        for (size_t i = 0; i < steps.size(); ++i)
+            params.Events(start + 20 * i + 16, steps[i].actions);
+        return detail::Resource(object, 0x36D900A1, params.Finish());
+    }
+
+    inline CMChunk MultiTimer(const Object& object, const std::vector<TimedStep>& steps,
+                              float startSeconds = 0, bool countUp = true)
+    {
+        if (steps.empty() || !std::isfinite(startSeconds) || startSeconds < 0)
+            throw std::invalid_argument("MultiTimer requires steps and a nonnegative start time");
+        detail::Parameters params(object.blockId, 28, 0xDE80A40C);
+        params.Set(12, detail::FloatBits(startSeconds));
+        params.Set(16, countUp);
+        params.Array(20, steps.size());
+        for (const auto& step : steps)
+        {
+            if (!std::isfinite(step.time) || step.time < 0)
+                throw std::invalid_argument("Invalid MultiTimer step time");
+            params.Header(24, 0x9EFD3061); // TimedEvent
+            params.leaf.Append<float>(step.time);
+            params.leaf.Append<uint32_t>(0);
+            params.leaf.Append<uint32_t>(step.frames);
+        }
+        for (size_t i = 0; i < steps.size(); ++i)
+            params.Events(28 + 24 * i + 16, steps[i].actions);
+        return detail::Resource(object, 0xB7DB783E, params.Finish());
+    }
+}

@@ -83,12 +83,18 @@ if(WIN32)
 endif()
 
 if(PKZLIB_BUILD_TOOLS)
+    add_executable(pkz_author_triggers examples/author_triggers.cpp)
+    target_link_libraries(pkz_author_triggers PRIVATE pkzlib)
     add_executable(pkztool tools/pkztool.cpp)
     target_link_libraries(pkztool PRIVATE pkzlib)
 endif()
 
 if(PKZLIB_BUILD_TESTS)
     enable_testing()
+    add_executable(pkzlib_insert_test tests/insert_test.cpp)
+    target_link_libraries(pkzlib_insert_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_insert COMMAND pkzlib_insert_test)
+
     add_executable(pkzlib_selftest tests/selftest.cpp)
     target_link_libraries(pkzlib_selftest PRIVATE pkzlib)
     add_test(NAME pkzlib_selftest COMMAND pkzlib_selftest)
@@ -122,6 +128,9 @@ if(PKZLIB_BUILD_TESTS)
         add_test(NAME pkzfields_selftest
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzfields.py")
         if(PKZLIB_BUILD_TOOLS)
+            add_test(NAME pkz_trigger_authoring
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzedit.py"
+                             $<TARGET_FILE:pkz_author_triggers> $<TARGET_FILE:pkztool>)
             add_test(NAME pkzlogic_roundtrip
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzlogic.py")
             add_test(NAME pkzproject_roundtrip

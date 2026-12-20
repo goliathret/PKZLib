@@ -25,3 +25,18 @@ except ValueError:
     pass
 else:
     raise AssertionError("invalid fixed size accepted")
+
+empty = struct.pack(">4I", 0, 12, 0xa90612c0, 12)
+assert decode_params(empty, {}, {})["parameterType"] == "Empty"
+
+# A scalar gap stops the sequential parser but the EventBlock descriptor
+# still points directly to a typed action.
+gap = bytearray(data[:60] + bytes(4) + data[60:])
+struct.pack_into(">I", gap, 12, 72)
+struct.pack_into(">HH", gap, 56, 8, 0)
+mixed = dict(format="parameters-v6", **decode_params(gap, names, {}))
+assert mixed["records"][0]["actionInTail"]
+assert mixed["records"][0]["action"] == "ExampleAction"
+assert encode(mixed) == gap
+struct.pack_into(">HH", gap, 56, 0xffff, 0)
+assert decode_params(gap, names, {})["records"][0]["action"] is None

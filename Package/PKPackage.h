@@ -9,6 +9,7 @@
 #include <streambuf>
 #include <string>
 #include <vector>
+#include <utility>
 
 #include "../BaseUtils/BUDecompress.h"
 #include "CMChunk.h"
@@ -53,6 +54,32 @@ public:
 
 public:
     PKPackage() = default;
+
+    // Like vector::back(), references may expire when siblings are added.
+    // Look up the last element on demand so copies and moves never alias it.
+    CMChunk& insert(CMChunk chunk) &
+    {
+        if (chunk.data.empty() && chunk.children.empty())
+            chunk.isLittleEndian = isLittleEndian;
+        rootChunks.push_back(std::move(chunk));
+        return rootChunks.back();
+    }
+
+    CMChunk& last() &
+    {
+        if (rootChunks.empty())
+            throw std::out_of_range("PKPackage has no rootChunks");
+        return rootChunks.back();
+    }
+
+    const CMChunk& last() const &
+    {
+        if (rootChunks.empty())
+            throw std::out_of_range("PKPackage has no rootChunks");
+        return rootChunks.back();
+    }
+
+    const CMChunk& last() const && = delete;
 
     uint64_t GetPackageSize() const
     {
@@ -136,12 +163,15 @@ private:
 public:
     std::vector<uint8_t> Serialize() const
     {
-        std::ostringstream out(std::ios::binary);
+        std::vector<uint8_t> bytes;
+        const uint64_t size = GetPackageSize();
+        if (size > bytes.max_size())
+            throw std::length_error("Package exceeds addressable memory");
+        bytes.reserve(static_cast<size_t>(size));
         for (const auto& chunk : rootChunks)
-            chunk.Write(out, isLittleEndian);
-        out.write(reinterpret_cast<const char*>(tailBytes.data()), static_cast<std::streamsize>(tailBytes.size()));
-        const std::string s = out.str();
-        return std::vector<uint8_t>(s.begin(), s.end());
+            chunk.Write(bytes, isLittleEndian);
+        bytes.insert(bytes.end(), tailBytes.begin(), tailBytes.end());
+        return bytes;
     }
 
     void WriteToFile(const std::string& filePath, bool compress = false,

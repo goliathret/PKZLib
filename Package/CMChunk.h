@@ -72,6 +72,31 @@ public:
         return children.back();
     }
 
+    // Like vector::back(), references may expire when siblings are added.
+    // Look up the last element on demand so copies and moves never alias it.
+    CMChunk& insert(CMChunk chunk) &
+    {
+        if (chunk.data.empty() && chunk.children.empty())
+            chunk.isLittleEndian = isLittleEndian;
+        return AddChild(std::move(chunk));
+    }
+
+    CMChunk& last() &
+    {
+        if (children.empty())
+            throw std::out_of_range("CMChunk has no children");
+        return children.back();
+    }
+
+    const CMChunk& last() const &
+    {
+        if (children.empty())
+            throw std::out_of_range("CMChunk has no children");
+        return children.back();
+    }
+
+    const CMChunk& last() const && = delete;
+
     uint32_t GetMaskedID() const { return id & kIdMask; }
     CMChunkTypes GetIDToEnum() const { return static_cast<CMChunkTypes>(GetMaskedID()); }
     uint32_t GetID() const { return id; }

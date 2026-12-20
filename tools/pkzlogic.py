@@ -77,6 +77,10 @@ def decode_params(data, classes, objects):
     if not (12 <= fixed <= total and fixed % 4 == 0 and len(data) == 4 + ((total+3) & ~3)):
         raise ValueError("bad parameter sizes")
     kind = classes.get(word(key))
+    # CRC32("Empty") is absent from Main's name table. Only infer it for
+    # the header-only layout observed in HAnim_Events.
+    if kind is None and key == 0xa90612c0 and fixed == total == 12:
+        kind = "Empty"
     result = dict(hash=word(checksum), classId=word(key), parameterType=kind,
                   fields=interpret(data[16:4+fixed], kind, 0), records=[],
                   padding=data[4+total:].hex())
@@ -104,6 +108,16 @@ def decode_params(data, classes, objects):
         if record["type"] == "EventBlock" and "argument" in record["fields"]:
             at = record["fields"]["argument"]["destination"]
             record["action"] = by_offset.get(at, {}).get("type")
+            # Some layouts interleave scalar arrays and nested records. A
+            # relative pointer may still identify a typed action in the tail.
+            pos = int(at, 16)
+            if record["action"] is None and cursor <= pos <= total - 12:
+                stride, tag = struct.unpack_from(">II", data, 4 + pos)
+                action = classes.get(word(tag))
+                if (action and action.endswith("Action") and 12 <= stride <= total - pos
+                        and not stride % 4):
+                    record["action"] = action
+                    record["actionInTail"] = True
     return result
 
 

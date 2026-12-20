@@ -4,6 +4,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unordered_set>
+#include "../Resource/ResourceHeader.h"
 
 #include "CMChunk.h"
 
@@ -68,6 +70,27 @@ namespace PKChunkBuilders
         info.isLittleEndian = littleEndian;
         info.Append<uint32_t>(0);
         lib.AddChild(std::move(info));
+        return lib;
+    }
+
+    inline CMChunk GameObjects(const std::vector<CMChunk>& objects)
+    {
+        if (objects.size() > UINT32_MAX)
+            throw std::length_error("Too many game objects");
+        CMChunk lib = CMChunk::Container(Gen_GameObjLibrary, 4);
+        lib.children.reserve(objects.size() + 1);
+        lib.insert(CMChunk::Leaf(GenSub_Info, 1, {})).Append<uint32_t>(static_cast<uint32_t>(objects.size()));
+        std::unordered_set<uint32_t> ids;
+        for (const CMChunk& obj : objects)
+        {
+            const CMChunk* header = obj.FindChild(GenSub_ResourceHeader);
+            if (obj.GetMaskedID() != GenSub_Resource || obj.isLittleEndian || !header ||
+                !obj.FindChild(GO_Header))
+                throw std::invalid_argument("Expected an Xbox game object resource");
+            if (!ids.insert(CMChunkResourceHeader(*header).GetCRC()).second)
+                throw std::invalid_argument("Duplicate game object ID");
+            lib.insert(obj);
+        }
         return lib;
     }
 
