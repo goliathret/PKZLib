@@ -19,7 +19,7 @@ LAYOUTS = {
     "PatrolPointNextPatrolPoint": "point weight",
     "PatrolPointEventAnim": "flag animation",
     "PatrolPointEventGoAggressive": "target",
-    "ArenaController": "waves:a _ _ _ _ actions20:a actions24:a",
+    "ArenaController": "waves:a _ _ _ repeatSpawns onFinish:a onStart:a",
     "EnemyWave": "delay:f endEnemyCount nextDelay:f _ _ spawners:w start:a end:a",
     "LightManager": "lights:w _ _ zone watchedObject _",
     "SyncObjGroup": "members:w",

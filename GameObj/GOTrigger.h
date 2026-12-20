@@ -24,7 +24,12 @@ namespace GOTrigger
         IncrementCounter = 0xCD20458C,
         DecrementCounter = 0x58E4D414,
         ResetCounter = 0x062C6F19,
-        EnableRelay = 0xF8D0A74E
+        EnableRelay = 0xF8D0A74E,
+        PreSpawnArena = 0xB32DA68E,
+        StartArena = 0xEBE98884,
+        StopArena = 0x1E66C286,
+        ResetArena = 0x20F334A3,
+        DeactivateArena = 0x30D13289
     };
 
     struct Event
