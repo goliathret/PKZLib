@@ -36,29 +36,36 @@ public:
         if (packageId == 0 || packageId >= 4096)
             throw std::runtime_error("PKPackageBuilder: package id must be 1..4095");
 
-        const PKPackage pass1 = Assemble(std::vector<uint64_t>(textures.size(), 0));
-        const CMChunk& root = pass1.rootChunks.front();
-        const size_t nbTextures = textures.size();
-        if (root.children.size() < nbTextures)
-            throw std::runtime_error("PKPackageBuilder: the post-load chunks are missing");
+        std::vector<CMChunk> postLoads;
+        postLoads.reserve(textures.size());
+        for (const RZTexture& texture : textures)
+            postLoads.push_back(texture.BuildPostLoadData(0, littleEndian));
 
-        const size_t firstPostLoad = root.children.size() - nbTextures;
-        uint64_t off = root.HeaderSize();
-        for (size_t i = 0; i < firstPostLoad; ++i)
-            off += root.children[i].SerializedSize();
+        PKPackage pkg = AssembleLibraries(postLoads);
+        if (postLoads.empty())
+            return pkg;
 
-        std::vector<uint64_t> offsets(nbTextures);
-        for (size_t i = 0; i < nbTextures; ++i)
+        CMChunk& root = pkg.rootChunks.front();
+        const auto resources = root.FindChild(Gen_TextureLibrary)->FindChildren(GenSub_Resource);
+        uint64_t offset = root.SerializedSize();
+        for (size_t i = 0; i < postLoads.size(); ++i)
         {
-            offsets[i] = off;
-            off += root.children[firstPostLoad + i].SerializedSize();
+            if (offset > UINT32_MAX)
+                throw std::runtime_error("PKPackageBuilder: texture post-load offset exceeds 32 bits");
+            CMChunk& post = postLoads[i];
+            CMChunk& postHeader = *post.FindChild(GenSub_ResourceHeader);
+            const uint32_t crc = CMChunkResourceHeader(postHeader).GetPostLoadDataCRC();
+            postHeader = textures[i].BuildResourceHeader(offset, crc, littleEndian);
+            *resources[i]->FindChild(GenSub_ResourceHeader) = postHeader;
+            offset += post.SerializedSize();
         }
-
-        return Assemble(offsets);
+        for (CMChunk& post : postLoads)
+            root.AddChild(std::move(post));
+        return pkg;
     }
 
 private:
-    PKPackage Assemble(const std::vector<uint64_t>& textureOffsets) const
+    PKPackage AssembleLibraries(const std::vector<CMChunk>& postLoads) const
     {
         PKPackage pkg;
         pkg.isLittleEndian = littleEndian;
@@ -94,8 +101,8 @@ private:
                 info.isLittleEndian = littleEndian;
                 info.Append<uint32_t>(static_cast<uint32_t>(textures.size()));
                 lib.AddChild(std::move(info));
-                for (size_t i = 0; i < textures.size(); ++i)
-                    lib.AddChild(textures[i].BuildLibraryResource(textureOffsets[i], littleEndian));
+                for (const CMChunk& post : postLoads)
+                    lib.AddChild(RZTexture::BuildLibraryResourceFromHeader(*post.FindChild(GenSub_ResourceHeader)));
                 root.AddChild(std::move(lib));
                 continue;
             }
@@ -129,8 +136,6 @@ private:
             }
             root.AddChild(std::move(lib));
         }
-        for (size_t i = 0; i < textures.size(); ++i)
-            root.AddChild(textures[i].BuildPostLoadData(textureOffsets[i], littleEndian));
         pkg.rootChunks.push_back(std::move(root));
         return pkg;
     }

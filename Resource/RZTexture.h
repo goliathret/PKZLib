@@ -201,15 +201,25 @@ public:
 
     CMChunk BuildLibraryResource(uint64_t dataOffset, bool littleEndian = false) const
     {
-        CMChunk res = CMChunk::Container(GenSub_Resource, 1);
-        res.isLittleEndian = littleEndian;
         const uint32_t crc = PostLoadCRC(BuildTextureData(littleEndian).data, littleEndian);
-        res.AddChild(
-            CMChunkResourceHeader::Build(nameCRC, 4, languageMask, 0, dataOffset, crc, name, littleEndian));
+        return BuildLibraryResourceFromHeader(BuildResourceHeader(dataOffset, crc, littleEndian));
+    }
+
+    static CMChunk BuildLibraryResourceFromHeader(CMChunk header)
+    {
+        CMChunk res = CMChunk::Container(GenSub_Resource, 1);
+        res.isLittleEndian = header.isLittleEndian;
         CMChunk tex = CMChunk::Container(Texture, 6);
-        tex.isLittleEndian = littleEndian;
+        tex.isLittleEndian = header.isLittleEndian;
+        res.AddChild(std::move(header));
         res.AddChild(std::move(tex));
         return res;
+    }
+
+    CMChunk BuildResourceHeader(uint64_t dataOffset, uint32_t crc, bool littleEndian = false) const
+    {
+        return CMChunkResourceHeader::Build(nameCRC, kCMResourceType_Texture, languageMask, 0, dataOffset, crc,
+                                            name, littleEndian);
     }
 
     CMChunk BuildPostLoadData(uint64_t dataOffset, bool littleEndian = false) const
@@ -218,8 +228,7 @@ public:
         post.isLittleEndian = littleEndian;
         CMChunk data = BuildTextureData(littleEndian);
         const uint32_t crc = PostLoadCRC(data.data, littleEndian);
-        post.AddChild(
-            CMChunkResourceHeader::Build(nameCRC, 4, languageMask, 0, dataOffset, crc, name, littleEndian));
+        post.AddChild(BuildResourceHeader(dataOffset, crc, littleEndian));
         post.AddChild(std::move(data));
         return post;
     }

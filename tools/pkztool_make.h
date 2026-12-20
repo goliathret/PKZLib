@@ -309,6 +309,7 @@ namespace pkztool
             std::string path;
             std::string table;
             uint32_t languageMask;
+            size_t tableIndex;
         };
         std::vector<StringFile> stringFiles;
         std::string line;
@@ -338,7 +339,7 @@ namespace pkztool
             }
             else if (t[0] == "strings" && t.size() >= 2)
             {
-                StringFile file{ Resolve(t[1], dir, paksDir), std::string(), 0x1F };
+                StringFile file{ Resolve(t[1], dir, paksDir), std::string(), 0x1F, b.stringTables.size() };
                 for (size_t i = 2; i < t.size(); ++i)
                 {
                     if (t[i].rfind("lang=", 0) == 0)
@@ -346,6 +347,8 @@ namespace pkztool
                     else
                         file.table = t[i];
                 }
+                // Reserve the library slot now, even if the default table name is declared later.
+                b.stringTables.emplace_back();
                 stringFiles.push_back(std::move(file));
             }
             else if (t[0] == "translation" && t.size() >= 2)
@@ -458,7 +461,8 @@ namespace pkztool
         if (!b.packageId || b.packageName.empty())
             throw std::runtime_error("manifest needs a `package <id> <name>` line");
         for (const StringFile& file : stringFiles)
-            b.stringTables.push_back(LoadStrings(file.path, file.table.empty() ? b.packageName : file.table, file.languageMask));
+            b.stringTables[file.tableIndex] =
+                LoadStrings(file.path, file.table.empty() ? b.packageName : file.table, file.languageMask);
 
         const PKPackage pkg = b.Build();
         pkg.WriteToFile(outPath, compress);

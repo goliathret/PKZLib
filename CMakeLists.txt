@@ -121,5 +121,15 @@ if(PKZLIB_BUILD_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME pkzfields_selftest
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzfields.py")
+        if(PKZLIB_BUILD_TOOLS)
+            add_test(NAME pkzlogic_roundtrip
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzlogic.py")
+            add_test(NAME pkzproject_roundtrip
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkzproject.py"
+                             $<TARGET_FILE:pkztool>)
+            add_test(NAME pkztool_authoring
+                     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pkztool_authoring.py"
+                             $<TARGET_FILE:pkztool>)
+        endif()
     endif()
 endif()
