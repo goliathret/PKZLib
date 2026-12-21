@@ -26,6 +26,7 @@ namespace GOTrigger
         DespawnEnemy = 0x0BC8E86B,
         RegisterSpiderSenseSpawner = 0x8D4B1095,
         UnregisterSpiderSenseSpawner = 0x89847E9D,
+        PatrolPointEventGoAggressive = 0x8E576D3A,
         AttackPatrolPoint = 0x23BD70A1,
         ForceHideAllCorpses = 0x5CFED6A2,
         BeInvincible = 0x60D0D5DD,

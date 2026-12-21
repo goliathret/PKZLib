@@ -11,6 +11,7 @@
 #include "../BaseUtils/BUDecompress.h"
 #include "../Package/CMChunk.h"
 #include "../GameObj/GOSpawner.h"
+#include "../GameObj/GOEnemy.h"
 #include "../Package/CMChunkTypes.h"
 #include "../Package/PKChunkBuilders.h"
 #include "../Package/PKPackage.h"
@@ -485,6 +486,15 @@ namespace
         for (const auto& root : pkg.rootChunks)
         {
             root.ForEachDescendant([&](const CMChunk& resource) {
+                if (resource.GetMaskedID() == GenSub_ParamBlock && resource.data.size() >= 16)
+                {
+                    size_t pos = 8;
+                    if (resource.Read<uint32_t>(pos) == GOEncounter::EnemyExtraData::ClassId)
+                    {
+                        const auto data = GOEncounter::EnemyExtraData::Load(resource);
+                        std::printf("EnemyExtraData enemyClass=%u grunts=%zu\n", data.enemyClass, data.grunts.size());
+                    }
+                }
                 if (resource.GetMaskedID() != GenSub_Resource)
                     return;
                 const auto* header = resource.FindChild(GenSub_ResourceHeader);

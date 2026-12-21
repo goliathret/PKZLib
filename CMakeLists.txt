@@ -95,6 +95,10 @@ if(PKZLIB_BUILD_TESTS)
     target_link_libraries(pkzlib_arena_runtime_test PRIVATE pkzlib)
     add_test(NAME pkzlib_arena_runtime COMMAND pkzlib_arena_runtime_test)
 
+    add_executable(pkzlib_enemy_test tests/enemy_test.cpp)
+    target_link_libraries(pkzlib_enemy_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_enemy COMMAND pkzlib_enemy_test)
+
     add_executable(pkzlib_encounter_test tests/encounter_test.cpp)
     target_link_libraries(pkzlib_encounter_test PRIVATE pkzlib)
     add_test(NAME pkzlib_encounter COMMAND pkzlib_encounter_test)

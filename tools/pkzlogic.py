@@ -11,6 +11,15 @@ from pkzfields import Package
 # Layout hypotheses from deeot/include, checked against EOT Xbox records.
 LAYOUTS = {
     "MovieInfo": "path:s _ _ index",
+    "BaseEnemyExtraData": "grunts:a enemyClass",
+    "BaseEnemyGrunt_Item": "primary common secondary primaryWeight secondaryWeight silentWeight "
+                           "primary1 primary2 secondary1 secondary2",
+    "GoToPatrolPointAction": "point",
+    "AttackPatrolPointAction": "mode target",
+    "ToggleHoldPositionAction": "value",
+    "TryPlayGruntAction": "index",
+    "PlayEnemyMatAnimFXAction": "material animation flag",
+    "StopEnemyMatAnimFXAction": "material",
     "EnemyAttack": "entries:a name:s",
     "RewardParameters": "_ " * 8 + "name:s",
     "HUDUpgradeBackgroundColors": "colors:c",
