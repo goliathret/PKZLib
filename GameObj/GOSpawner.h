@@ -175,6 +175,201 @@ namespace GOEncounter
             if (data.replaceActive && active)
                 ClearChild();
             owner = request.owner;
+            SpawnChild(request, host);
+        }
+
+        // The host delivers posted self messages later through DeliverSelf.
+        // Share one FrameQueue among all spawners on the same game clock.
+        struct FrameQueue
+        {
+            uint64_t last = 0;
+            uint64_t Reserve(uint64_t frame)
+            {
+                if (last == UINT64_MAX)
+                    throw std::overflow_error("Spawner frame queue exhausted");
+                return last = frame > last ? frame : last + 1;
+            }
+        };
+
+        struct ActionHost : Host
+        {
+            virtual float RandomDelay() = 0;
+            virtual bool PositionAllowsSpawn() const = 0;
+            virtual uint32_t DefaultTarget() const = 0;
+            virtual void PostSelf(uint32_t message) = 0;
+            virtual void PostChild(uint32_t child, uint32_t message, unsigned delay) = 0;
+            virtual bool ForwardAction(uint32_t child, const Event&) = 0;
+        };
+
+        enum class State : uint16_t
+        {
+            DelaySpawn = 0, WaitSpawn = 1, DelayPrepare = 2, CheckPosition = 3,
+            WaitPrepare = 4, Idle = 0xFFFF
+        };
+        static constexpr uint32_t SpawnSelf = 0x7E28C709;
+        static constexpr uint32_t PrepareSelf = 0x0D1B272A;
+        State CurrentState() const { return state; }
+
+        // Xbox 0x880C5488. Invoke at the state transition boundary.
+        bool HandleAction(const Event& event, uint64_t frame, FrameQueue& queue, ActionHost& host)
+        {
+            using GOTrigger::Action;
+            switch (event.action)
+            {
+            case Action::StartSpawner:
+            case Action::PreSpawnSpawner:
+            {
+                const bool prepare = event.action == Action::PreSpawnSpawner;
+                if (!prepare && state == State::WaitSpawn)
+                    return false;
+                if (prepare && (state == State::DelayPrepare || state == State::CheckPosition ||
+                                state == State::WaitPrepare))
+                    return true;
+                if (data.replaceActive && active)
+                    ClearChild();
+                // +0C takes precedence over the random delay for normal starts.
+                if (prepare)
+                    next = data.field48 ? State::DelayPrepare : State::WaitPrepare;
+                else
+                    next = data.field48 && !data.field0C ? State::DelaySpawn : State::WaitSpawn;
+                Enter(data.field0C ? State::CheckPosition : next, frame, queue, host);
+                return true;
+            }
+            case Action::KillEnemy:
+            case Action::DespawnEnemy:
+                if (child != UINT32_MAX && !host.IsKilled(child))
+                    host.PostChild(child, event.action == Action::KillEnemy ? 0x51DBDB79 : 0x31BCBBDD, 2);
+                return true;
+            case Action::RegisterSpiderSenseSpawner:
+            case Action::UnregisterSpiderSenseSpawner:
+                host.Notify(child, event.action == Action::RegisterSpiderSenseSpawner ?
+                            0x525F1BDC : 0x018E0734, false);
+                return true;
+            case Action::AttackPatrolPoint:
+            case Action::ForceHideAllCorpses:
+            case Action::BeInvincible:
+            case Action::ToggleHoldPosition:
+            case Action::TryPlayGrunt:
+            case Action::GoAggressive:
+            case Action::PlayEnemyMatAnimFX:
+            case Action::StopEnemyMatAnimFX:
+            case Action::GoToPatrolPoint:
+                // 0x3786C39D passes the original event and returns the child's result.
+                return child != UINT32_MAX && !host.IsKilled(child) && host.ForwardAction(child, event);
+            default: return false;
+            }
+        }
+
+        void Tick(float seconds, uint64_t frame, FrameQueue& queue, ActionHost& host)
+        {
+            if (!std::isfinite(seconds) || seconds < 0)
+                throw std::invalid_argument("Invalid spawner delta");
+            switch (state)
+            {
+            case State::DelaySpawn:
+            case State::DelayPrepare:
+                remaining -= seconds;
+                if (remaining < 0)
+                    Enter(state == State::DelaySpawn ? State::WaitSpawn : State::WaitPrepare, frame, queue, host);
+                break;
+            case State::CheckPosition:
+                remaining -= seconds;
+                if (remaining < 0)
+                {
+                    remaining = 0.5f;
+                    if (host.PositionAllowsSpawn())
+                        Enter(next, frame, queue, host);
+                }
+                break;
+            case State::WaitSpawn:
+                if (frame > reserved)
+                {
+                    host.PostSelf(SpawnSelf);
+                    state = State::Idle;
+                }
+                break;
+            case State::WaitPrepare:
+                // Unlike state 1, callback 0x880C4848 does not request an exit.
+                if (frame > reserved)
+                    host.PostSelf(PrepareSelf);
+                break;
+            case State::Idle: break;
+            }
+        }
+
+        bool DeliverSelf(uint32_t message, ActionHost& host)
+        {
+            if (message != SpawnSelf && message != PrepareSelf)
+                return Message(message, host);
+            const bool prepare = message == PrepareSelf;
+            if (active || (prepare && prepared))
+                return true;
+            if (data.target == UINT32_MAX)
+                data.target = host.DefaultTarget();
+            ArenaRuntime::Spawn request{UINT32_MAX, owner, data.target, UINT32_MAX, UINT32_MAX};
+            request.field14 = prepare ? 1 : 0;
+            SpawnChild(request, host);
+            return true;
+        }
+
+        bool Message(uint32_t message, Host& host)
+        {
+            switch (message)
+            {
+            case ArenaRuntime::ResetSpawner:
+                ClearChild();
+                owner = UINT32_MAX;
+                // 0x880C4428 resets the frame and destination, not the current state.
+                reserved = 0;
+                next = State::WaitSpawn;
+                break;
+            case 0x0C8862C2:
+                if (active)
+                {
+                    host.Notify(child, ArenaRuntime::ResetSpawner, false);
+                    child = UINT32_MAX;
+                    active = false;
+                }
+                break;
+            case 0x00F0810B:
+                Dispatch(host, data.onRemoved);
+                if (owner != UINT32_MAX)
+                    host.Notify(owner, ArenaRuntime::RemovedMessage, false);
+                break;
+            case 0x4986C308: Dispatch(host, data.onMessage4986C308); break;
+            case 0x6AD3BAEC: Dispatch(host, data.onMessage6AD3BAEC); break;
+            default: return false;
+            }
+            return true;
+        }
+
+    private:
+        Spawner data;
+        uint32_t child = UINT32_MAX, owner = UINT32_MAX;
+        bool active = false, prepared = false;
+
+        State state = State::Idle, next = State::WaitSpawn;
+        uint64_t reserved = 0;
+        float remaining = 0;
+
+        void Enter(State target, uint64_t frame, FrameQueue& queue, ActionHost& host)
+        {
+            if (target == State::WaitSpawn || target == State::WaitPrepare)
+                reserved = queue.Reserve(frame);
+            else if (target == State::CheckPosition)
+                remaining = 0.5f;
+            else
+            {
+                const float delay = host.RandomDelay();
+                if (!std::isfinite(delay) || delay < 0 || delay > 2)
+                    throw std::invalid_argument("Expected spawner delay in [0,2]");
+                remaining = delay;
+            }
+            state = target;
+        }
+
+        void SpawnChild(const ArenaRuntime::Spawn& request, Host& host)
+        {
             const bool prepare = request.field14 == 1;
             if (request.field14 > 1 || active || (prepare && prepared))
                 return;
@@ -202,31 +397,6 @@ namespace GOEncounter
             if (!alreadyCounted && owner != UINT32_MAX)
                 host.Notify(owner, ArenaRuntime::AddedMessage, true);
         }
-
-        bool Message(uint32_t message, Host& host)
-        {
-            switch (message)
-            {
-            case ArenaRuntime::ResetSpawner:
-                ClearChild();
-                owner = UINT32_MAX;
-                break;
-            case 0x00F0810B:
-                Dispatch(host, data.onRemoved);
-                if (owner != UINT32_MAX)
-                    host.Notify(owner, ArenaRuntime::RemovedMessage, false);
-                break;
-            case 0x4986C308: Dispatch(host, data.onMessage4986C308); break;
-            case 0x6AD3BAEC: Dispatch(host, data.onMessage6AD3BAEC); break;
-            default: return false;
-            }
-            return true;
-        }
-
-    private:
-        Spawner data;
-        uint32_t child = UINT32_MAX, owner = UINT32_MAX;
-        bool active = false, prepared = false;
 
         void ClearChild()
         {

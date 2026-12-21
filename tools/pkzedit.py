@@ -12,6 +12,11 @@ from pkzlogic import catalog, decode_params, encode, events, text, word
 
 # Only no-argument actions whose receivers are known. Targets stay package-local.
 RECEIVERS = {
+    "PreSpawnSpawnerAction": ("Spawner",),
+    "DespawnEnemyAction": ("Spawner",),
+    "KillEnemyAction": ("Spawner",),
+    "RegisterSpiderSenseSpawnerAction": ("Spawner",),
+    "UnregisterSpiderSenseSpawnerAction": ("Spawner",),
     "StartSpawnerAction": ("Spawner",),
     "StartArenaControllerAction": ("ArenaController",),
     "StopArenaControllerAction": ("ArenaController",),
@@ -31,12 +36,14 @@ RECEIVERS = {
 }
 # Fixed size and array descriptors, in allocation order.
 TRIGGERS = {
+    "Spawner": (92, {"onRemoved": 40, "onSpawn": 44, "onPreSpawn": 60,
+                     "onMessage4986c308": 84, "onMessage6ad3baec": 88}),
     "TimerTrigger": (36, {"expired": 20, "stopped": 24, "progress": 32}),
     "CounterTrigger": (36, {"increment": 12, "decrement": 16, "steps": 20}),
     "MultiTimerTrigger": (28, {"steps": 20}),
     "RelayTrigger": (24, {"whileOff": 16, "whileOn": 20}),
 }
-FLAGS = {"showHud", "alternateClock", "clamp", "randomStart", "countUp", "startsOn"}
+FLAGS = {"checkPosition", "randomDelay", "replaceActive", "showHud", "alternateClock", "clamp", "randomStart", "countUp", "startsOn"}
 
 
 def check_keys(obj, allowed):
@@ -50,6 +57,53 @@ def real(value):
     return struct.unpack(">f", struct.pack(">f", value))[0]
 
 
+# Observed inline payload lengths, excluding the 12-byte action header.
+# Only the camera action has a nested record in the sampled Xbox spawners.
+SPAWNER_WORDS = {
+    1: ("EnterCombatSpider", "IncrementChallengeEnemyKillCount", "SetEventSpecificVOHero",
+        "StartDialog", "StartOpenSecurityDoor", "ToggleHoldPosition", "TryPlayGrunt",
+        "UnlockActionFigure", "UnlockNewspaperReward"),
+    2: ("StopDialog", "UnregisterSpiderSense"),
+    3: ("ChallengeFailed", "ChangeNavMeshGroupPathfinding", "StopSoundCueFX",
+        "StopSoundCueLoopFX", "UnregisterCamera"),
+    4: ("ShowHUDGoalReminder",), 5: ("RegisterCamera",), 6: ("ActivateKey",),
+    10: ("PlaySoundCueFX",), 12: ("RegisterSpiderSense",),
+}
+
+
+def retained_action(record, children, source, entry):
+    check_keys(entry, ("keep", "index"))
+    route, index = entry["keep"], entry["index"]
+    if record["parameterType"] != "Spawner" or route not in TRIGGERS["Spawner"][1]:
+        raise ValueError("expected an original spawner route")
+    array = record["fields"][route]
+    if type(index) is not int or not 0 <= index < array["count"]:
+        raise ValueError("invalid spawner event index")
+    event = children.get(int(array["destination"], 16) + 20 * index)
+    if not event or event["type"] != "EventBlock":
+        raise ValueError("missing original spawner event")
+    fields = event["fields"]
+    at = int(fields["argument"]["destination"], 16)
+    arg = children.get(at)
+    if not arg or not arg["type"].endswith("Action"):
+        raise ValueError("missing original action")
+    count = len(arg["fields"])
+    if count and arg["type"][:-6] not in SPAWNER_WORDS.get(count, ()):
+        raise ValueError("unsupported nested action layout")
+    payload = source[at:at+12+4*count]
+    camera = None
+    if arg["type"] == "RegisterCameraAction":
+        if count != 5:
+            raise ValueError("unexpected camera action size")
+        relative, extra = struct.unpack_from(">HH", payload, 16)
+        pos = at + 16 + relative
+        nested = children.get(pos)
+        if extra or not nested or nested["type"] != "CameraAnimation" or len(nested["fields"]) != 2:
+            raise ValueError("missing camera animation")
+        camera = source[pos:pos+20]
+    return int(fields["target"], 16), payload, camera
+
+
 def compile_routes(record, routes, classes, targets):
     """Allocate sibling arrays contiguously before writing their descendants."""
     kind = record["parameterType"]
@@ -60,7 +114,9 @@ def compile_routes(record, routes, classes, targets):
     if routes.get("progress"):
         raise ValueError("timer progress events have no verified authoring layout")
     ids = {name: int(key, 16) for key, name in classes.items()}
-    buf = bytearray(encode(record)[4:4+size])
+    source = encode(record)[4:]
+    children = {int(r["offset"], 16): r for r in record["records"]}
+    buf = bytearray(source[:size])
     pending, arguments = [], []
 
     def descriptor(at, count):
@@ -74,12 +130,17 @@ def compile_routes(record, routes, classes, targets):
             raise ValueError("expected an action list")
         descriptor(at, len(entries))
         for entry in entries:
-            check_keys(entry, ("action", "target"))
-            name, target = entry["action"], entry["target"]
-            if target not in targets or targets[target][1] not in RECEIVERS.get(name, ()):
-                raise ValueError(f"unsupported action or incompatible target {name} -> {target}")
-            arguments.append((len(buf)+16, ids[name]))
-            buf.extend(struct.pack(">5I", 20, ids["EventBlock"], 0, targets[target][0], 0))
+            if isinstance(entry, dict) and "keep" in entry:
+                key, payload, camera = retained_action(record, children, source, entry)
+            else:
+                check_keys(entry, ("action", "target"))
+                name, target = entry["action"], entry["target"]
+                if target not in targets or targets[target][1] not in RECEIVERS.get(name, ()):
+                    raise ValueError(f"unsupported action or incompatible target {name} -> {target}")
+                key = targets[target][0]
+                payload, camera = struct.pack(">3I", 12, ids[name], 0), None
+            arguments.append((len(buf)+16, payload, camera))
+            buf.extend(struct.pack(">5I", 20, ids["EventBlock"], 0, key, 0))
 
     for name, at in arrays.items():
         entries = routes[name]
@@ -107,9 +168,15 @@ def compile_routes(record, routes, classes, targets):
                                        real(step["time"]), 0, step.get("frames", False)))
     for at, entries in pending:
         actions(at, entries)
-    for at, tag in arguments:
+    cameras = []
+    for at, payload, camera in arguments:
         descriptor(at, 0)
-        buf.extend(struct.pack(">3I", 12, tag, 0))
+        if camera:
+            cameras.append((len(buf)+16, camera))
+        buf.extend(payload)
+    for at, camera in cameras:
+        descriptor(at, 0)
+        buf.extend(camera)
     struct.pack_into(">I", buf, 8, len(buf))
     return b"\xff" * 4 + buf
 

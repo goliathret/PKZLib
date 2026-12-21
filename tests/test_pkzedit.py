@@ -7,10 +7,13 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from pkzedit import edit, package, run
+from pkzedit import change, edit, package, run
 from pkzlogic import decode_params, events, word
 
 classes = {
+    "0x2f91ee94": "RegisterCameraAction", "0x95684b29": "CameraAnimation",
+    "0x32018e95": "Spawner", "0x57058c20": "StartSpawnerAction",
+    "0x6a1f9c7a": "PreSpawnSpawnerAction", "0xe53fa131": "KillEnemyAction",
     "0xfb133bd8": "TimerTrigger", "0x34327107": "CounterTrigger",
     "0xde80a40c": "MultiTimerTrigger", "0x4f698746": "EventBlock",
     "0x43978e3b": "IndexEvent", "0x9efd3061": "TimedEvent",
@@ -29,6 +32,45 @@ def blocks(data):
 
 
 def test(example, tool, folder):
+    # The five sibling arrays precede all action arguments in a v6 spawner.
+    buf = bytearray(96)
+    struct.pack_into(">4I", buf, 0, 123, 92, 0x32018e95, 92)
+    for at in (40, 44, 60, 84, 88):
+        struct.pack_into(">HH", buf, 4 + at, 92 - at, 0)
+    routes = dict(onRemoved=[dict(action="KillEnemyAction", target="next")],
+                  onSpawn=[dict(action="PreSpawnSpawnerAction", target="next")],
+                  onPreSpawn=[], onMessage4986c308=[],
+                  onMessage6ad3baec=[dict(action="StartSpawnerAction", target="next")])
+    spec = dict(set=dict(randomDelay=True, checkPosition=False), replaceRoutes=routes)
+    changed = change(bytes(buf), spec, classes, {"next": (99, "Spawner")})
+    decoded = decode_params(changed, classes, {})
+    assert decoded["fields"]["randomDelay"] == word(1)
+    assert [e["when"] for e in events(decoded)] == ["onRemoved", "onSpawn", "onMessage6ad3baec"]
+    assert len(changed) == 96 + 3 * 32
+    assert change(changed, spec, classes, {"next": (99, "Spawner")}) == changed
+
+    # Add a camera with a nested animation, then insert a sibling after it.
+    camera = bytearray(buf)
+    struct.pack_into(">I", camera, 12, 164)
+    struct.pack_into(">HH", camera, 44, 52, 1)
+    for at in (44, 60, 84, 88):
+        struct.pack_into(">HH", camera, at + 4, 112 - at, 0)
+    camera.extend(struct.pack(">5I", 20, 0x4f698746, 0, 99, 4 << 16))
+    camera.extend(struct.pack(">8I", 32, 0x2f91ee94, 0, 15, 16 << 16, 0, 0, 0))
+    camera.extend(struct.pack(">5I", 20, 0x95684b29, 0, 42, 0xffffffff))
+    moved = dict(routes, onRemoved=[], onSpawn=[dict(keep="onRemoved", index=0)])
+    output = change(bytes(camera), dict(replaceRoutes=moved), classes, {"next": (99, "Spawner")})
+    records = decode_params(output, classes, {})["records"]
+    assert records[2]["fields"]["field_10"] == word(28 << 16)
+    assert records[-1]["type"] == "CameraAnimation" and records[-1]["fields"]["field_0c"] == word(42)
+    moved["onSpawn"][0]["index"] = -1
+    try:
+        change(bytes(camera), dict(replaceRoutes=moved), classes, {"next": (99, "Spawner")})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted negative keep index")
+
     pkz, raw = folder / "Pulse.pkz", folder / "Pulse.pak"
     subprocess.run([example, pkz], check=True)
     subprocess.run([tool, "unpack", pkz, raw], check=True)

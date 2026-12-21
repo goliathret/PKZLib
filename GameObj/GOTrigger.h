@@ -21,6 +21,20 @@ namespace GOTrigger
 
     enum class Action : uint32_t
     {
+        PreSpawnSpawner = 0x6A1F9C7A,
+        KillEnemy = 0xE53FA131,
+        DespawnEnemy = 0x0BC8E86B,
+        RegisterSpiderSenseSpawner = 0x8D4B1095,
+        UnregisterSpiderSenseSpawner = 0x89847E9D,
+        AttackPatrolPoint = 0x23BD70A1,
+        ForceHideAllCorpses = 0x5CFED6A2,
+        BeInvincible = 0x60D0D5DD,
+        ToggleHoldPosition = 0x7270E010,
+        TryPlayGrunt = 0x9320242D,
+        GoAggressive = 0x9BD2E5FA,
+        PlayEnemyMatAnimFX = 0xC1EEBBFA,
+        StopEnemyMatAnimFX = 0xE9A121D0,
+        GoToPatrolPoint = 0xF3BDE52C,
         StartSpawner = 0x57058C20,
         RegisterCamera = 0x2F91EE94,
         StartTimer = 0x2BF9B5EB,

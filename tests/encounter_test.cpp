@@ -9,8 +9,25 @@ static void Check(bool ok)
         throw std::runtime_error("Encounter check failed");
 }
 
-struct SpawnHost : SpawnerRuntime::Host
+struct SpawnHost : SpawnerRuntime::ActionHost
 {
+    bool killed = false;
+    mutable unsigned probes = 0;
+    float RandomDelay() override { return 0.25f; }
+    bool PositionAllowsSpawn() const override { return ++probes >= 2; }
+    uint32_t DefaultTarget() const override { return 12; }
+    void PostSelf(uint32_t message) override { trace.push_back(message); }
+    void PostChild(uint32_t child, uint32_t message, unsigned delay) override
+    {
+        Check(child == created && delay == 2);
+        trace.push_back(message);
+    }
+    bool ForwardAction(uint32_t child, const Event& event) override
+    {
+        Check(child == created);
+        trace.push_back(event.words.at(0));
+        return true;
+    }
     uint32_t created = 0;
     std::vector<uint32_t> trace;
     uint32_t CreateChild(uint32_t type) override { Check(type == 7); return ++created; }
@@ -25,9 +42,71 @@ struct SpawnHost : SpawnerRuntime::Host
         Check(id == 55 && posted == (message == ArenaRuntime::AddedMessage));
         trace.push_back(message);
     }
-    bool IsKilled(uint32_t) const override { return false; }
+    bool IsKilled(uint32_t) const override { return killed; }
     bool ChildAllowsRespawn(uint32_t) const override { return true; }
 };
+
+static void CheckActions()
+{
+    using R = SpawnerRuntime;
+    using A = GOTrigger::Action;
+    R::FrameQueue queue;
+    SpawnHost host;
+    Spawner s;
+    s.enemyClass = 7;
+    s.preAnimation = 11;
+    R first(s), second(s);
+    Event start{1, A::StartSpawner}, prepare{1, A::PreSpawnSpawner};
+    Check(first.HandleAction(start, 10, queue, host));
+    Check(!first.HandleAction(start, 10, queue, host));
+    Check(second.HandleAction(prepare, 10, queue, host));
+    Check(second.HandleAction(prepare, 10, queue, host));
+    Check(queue.last == 11);
+    first.Tick(0, 10, queue, host);
+    Check(host.trace.empty());
+    first.Tick(0, 11, queue, host);
+    second.Tick(0, 11, queue, host);
+    Check(host.trace == std::vector<uint32_t>{R::SpawnSelf} && !first.Active());
+    Check(first.DeliverSelf(R::SpawnSelf, host) && first.Active());
+    second.Tick(0, 12, queue, host);
+    Check(host.trace.back() == R::PrepareSelf);
+    Check(second.DeliverSelf(R::PrepareSelf, host) && second.Prepared());
+    Check(second.HandleAction(start, 12, queue, host));
+    second.Tick(0, 13, queue, host);
+    Check(second.DeliverSelf(host.trace.back(), host) && second.Active() && host.created == 2);
+    Check(host.trace.back() == 101);
+
+    host.trace.clear();
+    Check(second.HandleAction({2, A::KillEnemy}, 14, queue, host));
+    Check(second.HandleAction({2, A::DespawnEnemy}, 14, queue, host));
+    Check(second.HandleAction({2, A::GoToPatrolPoint, {42}}, 14, queue, host));
+    host.killed = true;
+    Check(second.HandleAction({2, A::KillEnemy}, 14, queue, host));
+    Check(!second.HandleAction({2, A::GoToPatrolPoint, {42}}, 14, queue, host));
+    Check(host.trace == std::vector<uint32_t>({0x51DBDB79, 0x31BCBBDD, 42}));
+
+    s.field48 = 1;
+    R delayed(s);
+    Check(delayed.HandleAction(start, 14, queue, host));
+    delayed.Tick(0.25f, 15, queue, host);
+    Check(delayed.CurrentState() == R::State::DelaySpawn);
+    delayed.Tick(0.01f, 16, queue, host);
+    Check(delayed.CurrentState() == R::State::WaitSpawn);
+    s.field0C = 1;
+    R gated(s);
+    Check(gated.HandleAction(prepare, 17, queue, host));
+    gated.Tick(0.5f, 18, queue, host);
+    Check(host.probes == 0);
+    gated.Tick(0.01f, 19, queue, host);
+    Check(host.probes == 1 && gated.CurrentState() == R::State::CheckPosition);
+    gated.Tick(0.51f, 20, queue, host);
+    Check(host.probes == 2 && gated.CurrentState() == R::State::DelayPrepare);
+    gated.Tick(0.3f, 21, queue, host);
+    Check(gated.CurrentState() == R::State::WaitPrepare);
+    Check(gated.HandleAction(start, 22, queue, host));
+    gated.Tick(0.51f, 23, queue, host);
+    Check(gated.CurrentState() == R::State::WaitSpawn);
+}
 
 static void CheckSpawner()
 {
@@ -98,6 +177,7 @@ static void CheckSpawner()
 int main()
 {
     CheckSpawner();
+    CheckActions();
     PatrolPoint point;
     point.links = {{10, 0}, {11, 2}, {12, 3}};
     point.animations = {{1, 42}};
