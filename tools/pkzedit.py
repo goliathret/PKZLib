@@ -17,6 +17,7 @@ RECEIVERS = {
     "KillEnemyAction": ("Spawner",),
     "RegisterSpiderSenseSpawnerAction": ("Spawner",),
     "UnregisterSpiderSenseSpawnerAction": ("Spawner",),
+    "GoAggressiveAction": ("Spawner",),
     "StartSpawnerAction": ("Spawner",),
     "StartArenaControllerAction": ("ArenaController",),
     "StopArenaControllerAction": ("ArenaController",),
@@ -36,6 +37,7 @@ RECEIVERS = {
 }
 # Fixed size and array descriptors, in allocation order.
 TRIGGERS = {
+    "PatrolPoint": (48, {"onMessage7a3b4ea9": 36}),
     "Spawner": (92, {"onRemoved": 40, "onSpawn": 44, "onPreSpawn": 60,
                      "onMessage4986c308": 84, "onMessage6ad3baec": 88}),
     "TimerTrigger": (36, {"expired": 20, "stopped": 24, "progress": 32}),
@@ -59,11 +61,11 @@ def real(value):
 
 # Observed inline payload lengths, excluding the 12-byte action header.
 # Only the camera action has a nested record in the sampled Xbox spawners.
-SPAWNER_WORDS = {
-    1: ("EnterCombatSpider", "IncrementChallengeEnemyKillCount", "SetEventSpecificVOHero",
+ACTION_WORDS = {
+    1: ("GoToPatrolPoint", "EnterCombatSpider", "IncrementChallengeEnemyKillCount", "SetEventSpecificVOHero",
         "StartDialog", "StartOpenSecurityDoor", "ToggleHoldPosition", "TryPlayGrunt",
         "UnlockActionFigure", "UnlockNewspaperReward"),
-    2: ("StopDialog", "UnregisterSpiderSense"),
+    2: ("AttackPatrolPoint", "StopDialog", "UnregisterSpiderSense"),
     3: ("ChallengeFailed", "ChangeNavMeshGroupPathfinding", "StopSoundCueFX",
         "StopSoundCueLoopFX", "UnregisterCamera"),
     4: ("ShowHUDGoalReminder",), 5: ("RegisterCamera",), 6: ("ActivateKey",),
@@ -74,21 +76,22 @@ SPAWNER_WORDS = {
 def retained_action(record, children, source, entry):
     check_keys(entry, ("keep", "index"))
     route, index = entry["keep"], entry["index"]
-    if record["parameterType"] != "Spawner" or route not in TRIGGERS["Spawner"][1]:
-        raise ValueError("expected an original spawner route")
+    kind = record["parameterType"]
+    if kind not in ("Spawner", "PatrolPoint") or route not in TRIGGERS[kind][1]:
+        raise ValueError("expected an original event route")
     array = record["fields"][route]
     if type(index) is not int or not 0 <= index < array["count"]:
-        raise ValueError("invalid spawner event index")
+        raise ValueError("invalid event index")
     event = children.get(int(array["destination"], 16) + 20 * index)
     if not event or event["type"] != "EventBlock":
-        raise ValueError("missing original spawner event")
+        raise ValueError("missing original event")
     fields = event["fields"]
     at = int(fields["argument"]["destination"], 16)
     arg = children.get(at)
     if not arg or not arg["type"].endswith("Action"):
         raise ValueError("missing original action")
     count = len(arg["fields"])
-    if count and arg["type"][:-6] not in SPAWNER_WORDS.get(count, ()):
+    if count and arg["type"][:-6] not in ACTION_WORDS.get(count, ()):
         raise ValueError("unsupported nested action layout")
     payload = source[at:at+12+4*count]
     camera = None
@@ -118,6 +121,24 @@ def compile_routes(record, routes, classes, targets):
     children = {int(r["offset"], 16): r for r in record["records"]}
     buf = bytearray(source[:size])
     pending, arguments = [], []
+    if kind == "PatrolPoint":
+        # Animation, link and look-at records precede the event array.
+        fields = record["fields"]
+        start = 48
+        for key in ("animations", "links"):
+            array = fields[key]
+            if int(array["destination"], 16) != start or (key == "animations" and array["count"] > 3):
+                raise ValueError("invalid patrol array")
+            start += 20 * array["count"]
+        arrival = fields["onMessage7a3b4ea9"]
+        bits = fields["actionBits"]
+        bit_start = int(bits["destination"], 16)
+        if (int(fields["lookAt"]["destination"], 16) != start or
+                int(arrival["destination"], 16) != start + 16 or
+                bit_start != start + 16 + 20 * arrival["count"] or
+                bit_start + 4 * bits["count"] > len(source)):
+            raise ValueError("unsupported patrol point layout")
+        buf.extend(source[48:start+16])
 
     def descriptor(at, count):
         distance = len(buf) - at
@@ -168,6 +189,9 @@ def compile_routes(record, routes, classes, targets):
                                        real(step["time"]), 0, step.get("frames", False)))
     for at, entries in pending:
         actions(at, entries)
+    if kind == "PatrolPoint":
+        descriptor(44, bits["count"])
+        buf.extend(source[bit_start:bit_start + 4 * bits["count"]])
     cameras = []
     for at, payload, camera in arguments:
         descriptor(at, 0)
@@ -191,7 +215,11 @@ def change(raw, change_spec, classes, targets):
     changes = change_spec.get("set", {})
     check_keys(changes, record["fields"])
     for key, value in changes.items():
-        if key in ("seconds", "startSeconds"):
+        if kind == "PatrolPoint" and key == "mode" and type(value) is int and 0 <= value <= 3:
+            value = word(value)
+        elif kind == "PatrolPoint" and key == "flag" and type(value) is bool:
+            value = word(int(value))
+        elif key in ("seconds", "startSeconds", "duration"):
             value = real(value)
             if key == "seconds" and not value:
                 raise ValueError("timer duration must be positive")

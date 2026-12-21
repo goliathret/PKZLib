@@ -201,6 +201,16 @@ namespace GOEncounter
             return mask;
         }
 
+        uint32_t TotalWeight() const
+        {
+            uint64_t total = 0;
+            for (const auto& link : links)
+                total += link.weight;
+            if (total >= INT32_MAX)
+                throw std::invalid_argument("Patrol draw exceeds signed RNG range");
+            return static_cast<uint32_t>(total);
+        }
+
         // 0x880C62C0 takes a one-based draw, then resolves the chosen ID
         // through the engine. Leave RNG and live handle lookup to the host.
         uint32_t NextPoint(uint32_t draw) const
@@ -219,6 +229,11 @@ namespace GOEncounter
 
         CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
         {
+            // The Xbox point response reserves exactly three handles and flags.
+            if (animations.size() > 3)
+                throw std::invalid_argument("Patrol point exceeds three animation slots");
+            TotalWeight();
+            ActionMask();
             Parameters p(id, 48, ClassId);
             p.Set(12, GOTrigger::detail::FloatBits(duration));
             p.Set(16, mode);

@@ -11,6 +11,8 @@ from pkzedit import change, edit, package, run
 from pkzlogic import decode_params, events, word
 
 classes = {
+    "0xdca8dfa2": "PatrolPoint", "0x8e576d3a": "PatrolPointEventGoAggressive",
+    "0x9bd2e5fa": "GoAggressiveAction", "0x0438d058": "PatrolPointNextPatrolPoint",
     "0x2f91ee94": "RegisterCameraAction", "0x95684b29": "CameraAnimation",
     "0x32018e95": "Spawner", "0x57058c20": "StartSpawnerAction",
     "0x6a1f9c7a": "PreSpawnSpawnerAction", "0xe53fa131": "KillEnemyAction",
@@ -32,6 +34,26 @@ def blocks(data):
 
 
 def test(example, tool, folder):
+    # Moving the arrival list also relocates the action-bit array before the arguments.
+    point = bytearray(52)
+    struct.pack_into(">4I", point, 0, 77, 48, 0xdca8dfa2, 88)
+    for at, destination, count in ((20, 48, 0), (28, 48, 1), (32, 68, 0), (36, 84, 0), (44, 84, 1)):
+        struct.pack_into(">HH", point, at+4, destination-at, count)
+    point.extend(struct.pack(">5I", 20, 0x0438d058, 0, 12, 1))
+    point.extend(struct.pack(">5I", 16, 0x8e576d3a, 0, 0xffffffff, 7))
+    route = "onMessage7a3b4ea9"
+    targets = {"guard": (99, "Spawner")}
+    patch = dict(set=dict(duration=2.5, mode=1, flag=True),
+                 replaceRoutes={route: [dict(action="GoAggressiveAction", target="guard")]})
+    edited = change(bytes(point), patch, classes, targets)
+    assert edited[52:88] == point[52:88] and edited[108:112] == point[88:92]
+    info = decode_params(edited, classes, {})
+    assert info["fields"]["duration"] == 2.5 and list(events(info))[0]["target"] == word(99)
+    keep = dict(replaceRoutes={route: [dict(keep=route, index=0)]})
+    assert change(edited, keep, classes, targets) == edited
+    cleared = change(edited, dict(replaceRoutes={route: []}), classes, targets)
+    assert cleared[52:] == point[52:]
+
     # The five sibling arrays precede all action arguments in a v6 spawner.
     buf = bytearray(96)
     struct.pack_into(">4I", buf, 0, 123, 92, 0x32018e95, 92)

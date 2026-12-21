@@ -194,6 +194,8 @@ namespace GOEncounter
         struct ActionHost : Host
         {
             virtual float RandomDelay() = 0;
+            // 0x880C53B8 and deeot Spawner::IsOffCamera. True when a unit
+            // sphere at this spawner is outside the controlled camera frustum.
             virtual bool PositionAllowsSpawn() const = 0;
             virtual uint32_t DefaultTarget() const = 0;
             virtual void PostSelf(uint32_t message) = 0;
