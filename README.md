@@ -25,6 +25,30 @@ out/pkzlib_selftest
 
 Consumers link the `pkzlib` INTERFACE target.
 
+## Animations
+
+`Resource/RZHAnim.h` plays the skeletal animations (HAnim) of a package, and `Resource/RZAnimEdit.h` changes them
+and writes them back: keep some bones, put bones of another clip on, turn the whole body, cut out a part. The rest
+of a clip, such as its events, bounds and morphs, goes along as it is.
+
+```cpp
+RZAnimEdit shot = RZAnimEdit::Load(heroPackage, 0x70339264);
+shot.KeepBones([&](uint32_t bone) { return leftArm.count(bone) != 0; });
+shot.Rename("My_Shot");
+RZAnimEdit::BuildPackage({shot}, 900).WriteToFile("shot.pkz");
+```
+
+`pkztool` does the same from the command line. `bone+` is a bone with all below it:
+
+```sh
+pkztool animations BaseHero.pkz Web_Air      # clips, with their CRCs
+pkztool bones BaseGameplay.pkz               # the skeleton
+pkztool animation shot.pkz 900 BaseAmazing.pkz 0x70339264 --rig BaseGameplay.pkz --keep "Bone_Shoulder_L+" --name My_Shot
+```
+
+In a blend tree of the engine, bones without a track show what is played below. So a clip of one arm goes over
+any pose of the body.
+
 ## Title and platform layouts
 
 Binary layout definitions live in `Formats/<title>/<platform>.h`, such as
