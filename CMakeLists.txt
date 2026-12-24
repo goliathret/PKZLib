@@ -52,6 +52,7 @@ add_library(pkzlib_animation STATIC
     Resource/RZHierarchy.cpp
     Resource/RZHAnim.cpp
     Resource/RZAnimEdit.cpp
+    Resource/RZAnimScene.cpp
     Resource/RZCutscene.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -88,6 +89,8 @@ if(PKZLIB_BUILD_TOOLS)
     target_link_libraries(pkz_author_triggers PRIVATE pkzlib)
     add_executable(pkztool tools/pkztool.cpp)
     target_link_libraries(pkztool PRIVATE pkzlib)
+    add_executable(pkzanim tools/pkzanim.cpp)
+    target_link_libraries(pkzanim PRIVATE pkzlib)
 endif()
 
 if(PKZLIB_BUILD_TESTS)
@@ -119,6 +122,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_animation_edit_test tests/animation_edit_test.cpp)
     target_link_libraries(pkzlib_animation_edit_test PRIVATE pkzlib)
     add_test(NAME pkzlib_animation_edit COMMAND pkzlib_animation_edit_test)
+
+    add_executable(pkzlib_animation_scene_test tests/animation_scene_test.cpp)
+    target_link_libraries(pkzlib_animation_scene_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_animation_scene COMMAND pkzlib_animation_scene_test)
 
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)

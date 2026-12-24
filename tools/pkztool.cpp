@@ -19,7 +19,6 @@
 #include "../Resource/RZStringTable.h"
 #include "../Resource/RZTexture.h"
 #include "../Resource/ResourceHeader.h"
-#include "pkztool_anim.h"
 #include "pkztool_dump.h"
 #include "pkztool_make.h"
 #include "../Package/PKFieldSchema.h"
@@ -575,16 +574,6 @@ namespace
                      "  font <file> [name]                    dump the bitmap fonts' glyph tables\n"
                      "  font-atlas <file> <font> <out.png>    the font's atlas with every glyph box drawn\n"
                      "  hud <file> [name]                     dump the HUD window definitions\n"
-                     "  animations <file> [filter]            list the animation clips\n"
-                     "  bones <file> [filter]                 list the skeletons and their bones\n"
-                     "  animation <out.pkz> <packageId> <in.pkz> <clip> [step...]\n"
-                     "                                        make a clip from parts of others, by these steps in turn:\n"
-                     "    --rig <in.pkz>                      its skeleton, so that bone+ also takes all below the bone\n"
-                     "    --keep|--drop <bone,bone+,...>      cut bones away\n"
-                     "    --merge <in.pkz> <clip> <bones>     put bones of another clip on (--merge-repeat, --merge-events)\n"
-                     "    --turn <bone> x|y|z <from> <to>     turn by these degrees over the clip\n"
-                     "    --cut <from> <to>                   keep the part between two times in seconds\n"
-                     "    --name <name>                       clips and bones go by name or by 0xCRC\n"
                      "  make <manifest> <out.pkz> [--paks <dir>]  author a package (see tools/pkztool_make.h)\n"
                      "  fields <file> [maxDepth] [filter]       dump fields using -g schema (e.g. -g SD-PC)\n"
                      "\n"
@@ -643,13 +632,6 @@ int main(int argc, char** argv)
             const std::string filter = rest >= 3 ? argv[i + 2] : "";
             return Fields(argv[i], depth, filter);
         }
-        if (cmd == "animations" && rest >= 1)
-            return pkztool::Animations(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
-        if (cmd == "bones" && rest >= 1) return pkztool::Bones(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
-        if (cmd == "animation" && rest >= 4)
-            return pkztool::AnimationMaker(gLittleEndian)
-                .Run(argv[i], static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 0)), argv[i + 2], argv[i + 3],
-                     {argv + i + 4, argv + argc});
         if (cmd == "make" && rest >= 2)
         {
             std::string paks;

@@ -23,7 +23,15 @@ RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
     const size_t count = bones->version == 12 ? r.U8() : r.U32();
     if (bones->version == 12)
         r.Skip(3);
-    r.Skip(bones->version == 11 ? 12 : bones->version == 12 ? 4 : 8);
+    if (bones->version == 9)
+    {
+        result.centerBone = r.U32();
+        r.Skip(4);
+        if (result.centerBone >= count)
+            result.centerBone = 0;
+    }
+    else
+        r.Skip(bones->version == 11 ? 12 : 4);
     if (!count || count > 512)
         throw std::runtime_error("Invalid hierarchy bone count.");
     r.Require(count * (8 + 148));

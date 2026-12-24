@@ -27,27 +27,31 @@ Consumers link the `pkzlib` INTERFACE target.
 
 ## Animations
 
-`Resource/RZHAnim.h` plays the skeletal animations (HAnim) of a package, and `Resource/RZAnimEdit.h` changes them
-and writes them back: keep some bones, put bones of another clip on, turn the whole body, cut out a part. The rest
-of a clip, such as its events, bounds and morphs, goes along as it is.
+`Resource/RZHAnim.h` plays the skeletal animations (HAnim) of a package. `Resource/RZAnimEdit.h` changes them and
+writes them back: keep some bones, put bones of another clip on, turn the whole body, cut out a part. It holds all
+that a package has about a clip, with its events, references, bounds and morphs. `Resource/RZAnimScene.h` turns a
+clip into glTF, which Blender and others edit, and back.
 
-```cpp
-RZAnimEdit shot = RZAnimEdit::Load(heroPackage, 0x70339264);
-shot.KeepBones([&](uint32_t bone) { return leftArm.count(bone) != 0; });
-shot.Rename("My_Shot");
-RZAnimEdit::BuildPackage({shot}, 900).WriteToFile("shot.pkz");
-```
-
-`pkztool` does the same from the command line. `bone+` is a bone with all below it:
+`pkzanim` does the same from the command line. `bone+` is a bone with all below it:
 
 ```sh
-pkztool animations BaseHero.pkz Web_Air      # clips, with their CRCs
-pkztool bones BaseGameplay.pkz               # the skeleton
-pkztool animation shot.pkz 900 BaseAmazing.pkz 0x70339264 --rig BaseGameplay.pkz --keep "Bone_Shoulder_L+" --name My_Shot
+pkzanim list BaseHero.pkz Web_Air                       # clips, with their CRCs
+pkzanim bones BaseGameplay.pkz                          # the skeleton
+pkzanim export BaseAmazing.pkz 0x70339264 swing.glb     # and swing.anim.json: events, morphs, which bones
+pkzanim edit swing.glb shot.glb --keep "Bone_Shoulder_L+" --name My_Shot
+pkzanim import shot.pkz 900 shot.glb
+```
+
+`--body BaseGameplay.pkz "SpiderManAmazing[Hi]"` puts a model into the exported file, only for the eyes.
+
+```cpp
+RZAnimScene shot = RZAnimScene::Load("shot.glb");
+shot.clip.Cut(0, .2f);
+RZAnimEdit::BuildPackage({shot.clip}, 900).WriteToFile("shot.pkz");
 ```
 
 In a blend tree of the engine, bones without a track show what is played below. So a clip of one arm goes over
-any pose of the body.
+any pose of the body. Animations of cutscenes and cameras can be played, but not changed.
 
 ## Title and platform layouts
 
