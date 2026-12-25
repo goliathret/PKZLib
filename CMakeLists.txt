@@ -52,6 +52,7 @@ add_library(pkzlib_animation STATIC
     Resource/RZHierarchy.cpp
     Resource/RZHAnim.cpp
     Resource/RZAnimEdit.cpp
+    Resource/RZModelCopy.cpp
     Resource/RZAnimScene.cpp
     Resource/RZCutscene.cpp
     Resource/RZGeometrySkin.cpp)
