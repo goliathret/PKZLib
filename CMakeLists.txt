@@ -9,13 +9,16 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/contrib/zlib/CMakeLists.txt")
     message(FATAL_ERROR "contrib/zlib is empty: run `git submodule update --init` in PKZLib")
 endif()
 
-set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
-set(ZLIB_BUILD_MINIZIP OFF CACHE BOOL "" FORCE)
-set(ZLIB_INSTALL OFF CACHE BOOL "" FORCE)
-set(ZLIB_PREFIX OFF CACHE BOOL "" FORCE)
-add_subdirectory(contrib/zlib EXCLUDE_FROM_ALL)
+# A project around this one can have added it already.
+if(NOT TARGET zlibstatic)
+    set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(ZLIB_BUILD_STATIC ON CACHE BOOL "" FORCE)
+    set(ZLIB_BUILD_MINIZIP OFF CACHE BOOL "" FORCE)
+    set(ZLIB_INSTALL OFF CACHE BOOL "" FORCE)
+    set(ZLIB_PREFIX OFF CACHE BOOL "" FORCE)
+    add_subdirectory(contrib/zlib EXCLUDE_FROM_ALL)
+endif()
 
 # Texture code on the thirdparty/textures submodules (ReXGlue, libsquish, stb), kept private to this library.
 set(PKZLIB_TEXTURES "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/textures")
@@ -29,6 +32,7 @@ add_library(pkzlib_textures STATIC
     Graphics/XenosTexture.cpp
     BaseUtils/BUPng.cpp
     BaseUtils/BUDds.cpp
+    BaseUtils/BUImage.cpp
     Resource/RZTexture.cpp
     Resource/Texture/PC.cpp
     Resource/Texture/Xbox360.cpp
@@ -45,7 +49,8 @@ target_include_directories(pkzlib_textures PRIVATE
     "${PKZLIB_TEXTURES}/libsquish/lib/include"
     "${PKZLIB_TEXTURES}/squish_export"
     "${PKZLIB_TEXTURES}/stb")
-target_link_libraries(pkzlib_textures PRIVATE rexglue_textures zlibstatic)
+find_package(Threads REQUIRED)
+target_link_libraries(pkzlib_textures PRIVATE rexglue_textures zlibstatic Threads::Threads)
 
 add_library(pkzlib_animation STATIC
     Resource/AnimationTypes.cpp

@@ -1,9 +1,11 @@
 #include "XenosTexture.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <rex/graphics/pipeline/texture/info.h>
 #include <rex/graphics/pipeline/texture/util.h>
@@ -364,7 +366,24 @@ namespace XenosTexture
         if (const int flags = SquishFlags(f))
         {
             std::vector<uint8_t> out(size_t(squish::GetStorageRequirements(int(width), int(height), flags)));
-            squish::CompressImage(rgba, int(width), int(height), out.data(), flags | squish::kColourClusterFit);
+            // The blocks are independent, so all threads take strips of them. The result is always the same.
+            constexpr uint32_t kStrip = 32;
+            std::atomic<uint32_t> next = 0;
+            const auto work = [&] {
+                for (uint32_t y = 0; (y = next.fetch_add(kStrip)) < height;)
+                {
+                    const size_t before = size_t(squish::GetStorageRequirements(int(width), int(y), flags));
+                    squish::CompressImage(rgba + size_t(y) * width * 4, int(width), int(std::min(kStrip, height - y)),
+                                          out.data() + before, flags | squish::kColourClusterFit);
+                }
+            };
+            const uint32_t strips = (height + kStrip - 1) / kStrip;
+            std::vector<std::thread> threads;
+            for (uint32_t i = 1; i < std::min(strips, std::thread::hardware_concurrency()); ++i)
+                threads.emplace_back(work);
+            work();
+            for (std::thread& thread : threads)
+                thread.join();
             return out;
         }
         if (f.format == kFormat_8_8_8_8)

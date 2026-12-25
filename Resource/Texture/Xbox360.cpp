@@ -137,10 +137,40 @@ RZTexture RZTexture::FromDds(const std::string& name, const std::vector<uint8_t>
         return texture;
     }
 
+    return FromBlocks(name, image.fourCC, image.levels, color, scale);
+}
+
+RZTexture RZTexture::FromImage(const std::string& name, const BUImage::Image& image, uint32_t fourCC, uint32_t levels,
+                               DdsColor color, float scale)
+{
+    if (!levels || (image.width >> (levels - 1)) < 4 || (image.height >> (levels - 1)) < 4 || image.width % 4 ||
+        image.height % 4)
+        throw std::runtime_error("RZTexture::FromImage: the size does not fit blocks of 4x4 in all levels (" + name + ")");
+    if (color == DdsColor::NormalMap && fourCC != BUDds::kDXT5)
+        throw std::runtime_error("RZTexture::FromImage: a normal map is DXT5 (" + name + ")");
+
+    XenosTexture::D3DFormat format;
+    format.format = fourCC == BUDds::kDXT1 ? XenosTexture::kFormat_DXT1 : XenosTexture::kFormat_DXT4_5;
+    const auto alpha = color == DdsColor::Gamma ? BUImage::Alpha::Coverage : BUImage::Alpha::Data;
+    std::vector<BUDds::Level> encoded;
+    BUImage::Image level = image;
+    for (uint32_t i = 0; i < levels; ++i)
+    {
+        if (i)
+            level = BUImage::Halve(level, alpha);
+        encoded.push_back({level.width, level.height,
+                           XenosTexture::EncodeRGBA8(level.rgba.data(), level.width, level.height, format)});
+    }
+    return FromBlocks(name, fourCC, encoded, color, scale);
+}
+
+RZTexture RZTexture::FromBlocks(const std::string& name, uint32_t fourCC, const std::vector<BUDds::Level>& levels,
+                                DdsColor color, float scale)
+{
     uint32_t format = XenosTexture::kFormat_DXT4_5;
-    if (image.fourCC == BUDds::kDXT1)
+    if (fourCC == BUDds::kDXT1)
         format = XenosTexture::kFormat_DXT1;
-    else if (image.fourCC == BUDds::kDXT3)
+    else if (fourCC == BUDds::kDXT3)
         format = XenosTexture::kFormat_DXT2_3;
 
     uint32_t baseFormat = XenosTexture::D3DFormat::kDXT5Tiled;
@@ -154,10 +184,10 @@ RZTexture RZTexture::FromDds(const std::string& name, const std::vector<uint8_t>
     texture.nameCRC = BUCRC().Generate(name);
     texture.desc.flags = color == DdsColor::NormalMap ? Descriptor::kNormalMap : Descriptor::kFlagSRGB;
     texture.desc.normalScale = scale;
-    texture.desc.width = image.width;
-    texture.desc.height = image.height;
+    texture.desc.width = levels.front().width;
+    texture.desc.height = levels.front().height;
     texture.desc.d3dFormat = (baseFormat & ~0x3Fu) | format;
-    texture.SetLevels(image.levels);
+    texture.SetLevels(levels);
     return texture;
 }
 

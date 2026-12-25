@@ -10,6 +10,7 @@
 
 #include "../BaseUtils/BUCRC.h"
 #include "../BaseUtils/BUDds.h"
+#include "../BaseUtils/BUImage.h"
 #include "../Graphics/XenosTexture.h"
 #include "../Package/CMChunk.h"
 #include "../Package/PKPackage.h"
@@ -174,6 +175,11 @@ public:
                              bool baseLevelOnly = false, DdsColor color = DdsColor::Gamma,
                              float scale = 1.0f);
 
+    // Compresses a picture with its mip levels, fourCC is kDXT1 or kDXT5. A normal map has the layout of the game
+    // already: X in alpha, Y in green and 255 in red.
+    static RZTexture FromImage(const std::string& name, const BUImage::Image& image, uint32_t fourCC,
+                               uint32_t levels = 1, DdsColor color = DdsColor::Gamma, float scale = 1.0f);
+
     // Lays linear mip levels out as retail does and sets the descriptor's mip fields to match.
     void SetLevels(const std::vector<BUDds::Level>& levels);
 
@@ -257,6 +263,8 @@ private:
     };
     static std::vector<uint8_t> ReorderSlices(const std::vector<uint8_t>& source, uint32_t width,
                                               uint32_t height, uint32_t slices, SliceLayout output);
+    static RZTexture FromBlocks(const std::string& name, uint32_t fourCC, const std::vector<BUDds::Level>& levels,
+                                DdsColor color, float scale);
     void SetXboxLevels(const std::vector<BUDds::Level>& levels);
     std::vector<BUDds::Level> XboxLevels(uint32_t count) const;
     void ReencodeXbox(const uint8_t* rgba, uint32_t width, uint32_t height);
