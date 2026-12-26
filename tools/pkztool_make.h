@@ -277,7 +277,12 @@ namespace pkztool
                 b.stringTables.push_back(LoadTranslation(Resolve(t[1], dir, paksDir), table, salt, languageMask));
             }
             else if (t[0] == "texture" && t.size() >= 5 && t[2] == "from")
-                b.textures.push_back(sources.CopyTexture(find(t[3]), t[4], t[1]));
+            {
+                std::string name = t[4];
+                for (size_t i = 5; i < t.size(); ++i)
+                    name += ' ' + t[i];  // some names in the game have a space
+                b.textures.push_back(sources.CopyTexture(find(t[3]), name, t[1]));
+            }
             else if (t[0] == "texture" && t.size() >= 4 && t[2] == "dds")
             {
                 std::ifstream f(Resolve(t[3], dir, paksDir), std::ios::binary);
