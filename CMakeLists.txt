@@ -61,6 +61,7 @@ add_library(pkzlib_animation STATIC
     Resource/RZAnimEdit.cpp
     Resource/RZModelCopy.cpp
     Resource/RZAnimScene.cpp
+    Resource/RZModelScene.cpp
     Resource/detail/GltfFile.cpp
     Resource/detail/GltfSkeleton.cpp
     Resource/detail/ResourcePackage.cpp
