@@ -2,6 +2,7 @@
 #include "../BaseUtils/BUCRC.h"
 #include "../BaseUtils/BUJson.h"
 #include "detail/AnimationReader.h"
+#include "detail/GltfSkeleton.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <unordered_map>
 
 using namespace pkzlib::animation_detail;
+using namespace pkzlib::gltf;
 
 namespace
 {
@@ -25,73 +27,8 @@ constexpr float kSlowestFrame = 1 / 24.f;
 constexpr float kBoundsRoom = .25f; // around the bones, for the flesh
 constexpr float kLeastBoneRadius = .008f;
 
-enum Component : uint32_t
-{
-    kInt8 = 5120,
-    kUint8 = 5121,
-    kInt16 = 5122,
-    kUint16 = 5123,
-    kUint32 = 5125,
-    kFloat = 5126,
-};
-
 // ---- Both files ----
 
-std::vector<uint8_t> ReadAll(const std::string& path)
-{
-    std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
-    if (!file)
-        throw std::runtime_error("cannot open " + path);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-void WriteAll(const std::string& path, const void* data, size_t size)
-{
-    std::ofstream file(std::filesystem::u8path(path), std::ios::binary);
-    file.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
-    if (!file)
-        throw std::runtime_error("cannot write " + path);
-}
-
-// Into the other hand and back.
-void Mirror(CMTransforms& t)
-{
-    t.translation[0] = -t.translation[0];
-    t.rotation[1] = -t.rotation[1];
-    t.rotation[2] = -t.rotation[2];
-}
-BUMatrix Mirror(BUMatrix m)
-{
-    for (int i = 1; i < 4; ++i)
-    {
-        m.m[0][i] = -m.m[0][i];
-        m.m[i][0] = -m.m[i][0];
-    }
-    m.m[0][3] = -m.m[0][3];
-    return m;
-}
-
-std::string Hex(uint32_t value)
-{
-    char text[12];
-    std::snprintf(text, sizeof(text), "0x%08X", value);
-    return text;
-}
-uint32_t ReadCRC(const std::string& text)
-{
-    if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
-    {
-        char* end = nullptr;
-        const unsigned long value = std::strtoul(text.c_str() + 2, &end, 16);
-        if (*end || text.size() > 10)
-            throw std::runtime_error("\"" + text + "\" is no CRC.");
-        return static_cast<uint32_t>(value);
-    }
-    return BUCRC().Generate(text);
-}
-std::string BoneName(const RZHierarchy::Bone& bone)
-{
-    return !bone.name.empty() && BUCRC().Generate(bone.name) == bone.crc ? bone.name : Hex(bone.crc);
-}
 std::string NameOf(const RZHierarchy& skeleton, uint32_t crc)
 {
     for (const RZHierarchy::Bone& bone : skeleton.bones)
@@ -161,14 +98,6 @@ const char* WhatIs(uint32_t type)
 
 // ---- The skeleton ----
 
-std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton)
-{
-    std::vector<CMTransforms> pose;
-    for (const RZHierarchy::Bone& bone : skeleton.bones)
-        pose.push_back(bone.bind);
-    return pose;
-}
-
 // Additive clips hold what they add to a pose. They go over the bind pose to be seen.
 CMTransforms Add(const CMTransforms& base, const CMTransforms& delta)
 {
@@ -207,35 +136,6 @@ CMTransforms Decompose(const BUMatrix& matrix)
     t.rotation = Normalize({turn.x, turn.y, turn.z, turn.w});
     t.scale = {scale.x, scale.y, scale.z, 0};
     return t;
-}
-std::optional<BUMatrix> TryInvert(const BUMatrix& m)
-{
-    // The upper part by its cofactors, so that any scale works.
-    const auto at = [&](int r, int c) { return double(m.m[c][r]); };
-    double cofactor[3][3], determinant = 0;
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c)
-            cofactor[r][c] = at((r + 1) % 3, (c + 1) % 3) * at((r + 2) % 3, (c + 2) % 3) -
-                             at((r + 1) % 3, (c + 2) % 3) * at((r + 2) % 3, (c + 1) % 3);
-    for (int c = 0; c < 3; ++c)
-        determinant += at(0, c) * cofactor[0][c];
-    if (std::abs(determinant) < 1e-12)
-        return std::nullopt;
-    BUMatrix out;
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c)
-            out.m[c][r] = float(cofactor[c][r] / determinant);
-    for (int r = 0; r < 3; ++r)
-        out.m[3][r] =
-            float(-(double(out.m[0][r]) * at(0, 3) + double(out.m[1][r]) * at(1, 3) + double(out.m[2][r]) * at(2, 3)));
-    return out;
-}
-BUMatrix Invert(const BUMatrix& m)
-{
-    const std::optional<BUMatrix> inverse = TryInvert(m);
-    if (!inverse)
-        throw std::runtime_error("A bone has no size.");
-    return *inverse;
 }
 float Distance(const BUMatrix& a, const BUMatrix& b)
 {
@@ -293,69 +193,6 @@ RZAnimScene::Mesh DrawBones(const RZHierarchy& skeleton)
 }
 
 // ---- glTF, writing ----
-
-class Writer
-{
-public:
-    // What a view is for: data of the vertices, or triangles.
-    static constexpr uint32_t kNothing = 0, kVertices = 34962, kTriangles = 34963;
-
-    template <class T>
-    uint32_t Accessor(const std::vector<T>& values, const char* type, uint32_t parts, uint32_t component,
-                      uint32_t target = kNothing, bool withRange = false)
-    {
-        while (bytes.size() % 4)
-            bytes.push_back(0);
-        BUJson view = BUJson::Object({{"buffer", 0},
-                                      {"byteOffset", uint64_t(bytes.size())},
-                                      {"byteLength", uint64_t(values.size() * sizeof(T))}});
-        if (target)
-            view.Set("target", target);
-        const auto* data = reinterpret_cast<const uint8_t*>(values.data());
-        bytes.insert(bytes.end(), data, data + values.size() * sizeof(T));
-        BUJson accessor = BUJson::Object({{"bufferView", uint64_t(views.Items().size())},
-                                          {"componentType", component},
-                                          {"count", uint64_t(values.size() / parts)},
-                                          {"type", type}});
-        if (withRange)
-        {
-            BUJson least = BUJson::Array(), most = BUJson::Array();
-            for (uint32_t part = 0; part < parts; ++part)
-            {
-                float low = float(values[part]), high = low;
-                for (size_t i = part; i < values.size(); i += parts)
-                {
-                    low = std::min(low, float(values[i]));
-                    high = std::max(high, float(values[i]));
-                }
-                least.Add(low);
-                most.Add(high);
-            }
-            accessor.Set("min", least).Set("max", most);
-        }
-        views.Add(std::move(view));
-        accessors.Add(std::move(accessor));
-        return static_cast<uint32_t>(accessors.Items().size() - 1);
-    }
-
-    std::vector<uint8_t> bytes;
-    BUJson views = BUJson::Array(), accessors = BUJson::Array();
-};
-
-BUJson WriteTransforms(BUJson node, const CMTransforms& t)
-{
-    const auto list = [](const ANValue& value, size_t count)
-    {
-        BUJson out = BUJson::Array();
-        for (size_t i = 0; i < count; ++i)
-            out.Add(value[i]);
-        return out;
-    };
-    node.Set("translation", list(t.translation, 3))
-        .Set("rotation", list(Normalize(t.rotation), 4))
-        .Set("scale", list(t.scale, 3));
-    return node;
-}
 
 BUJson WriteMesh(Writer& out, const RZAnimScene::Mesh& mesh)
 {
@@ -487,115 +324,10 @@ struct Node
     }
 };
 
-class SceneFile
+class SceneFile : public GltfFile
 {
 public:
-    explicit SceneFile(const std::string& path) : path(path)
-    {
-        const std::vector<uint8_t> file = ReadAll(path);
-        const auto word = [&](size_t at)
-        {
-            if (at + 4 > file.size())
-                throw std::runtime_error(path + " is cut off.");
-            return uint32_t(file[at] | file[at + 1] << 8 | file[at + 2] << 16) | uint32_t(file[at + 3]) << 24;
-        };
-        if (file.size() >= 12 && word(0) == 0x46546C67)
-        {
-            if (word(4) != 2)
-                throw std::runtime_error(path + " is not glTF 2.0.");
-            std::vector<uint8_t> embedded;
-            for (size_t at = 12; at + 8 <= file.size();)
-            {
-                const size_t size = word(at), begin = at + 8;
-                if (size > file.size() - begin)
-                    throw std::runtime_error(path + " is cut off.");
-                if (word(at + 4) == 0x4E4F534A)
-                    json = BUJson::Parse(std::string(file.begin() + begin, file.begin() + begin + size));
-                else if (word(at + 4) == 0x004E4942)
-                    embedded.assign(file.begin() + begin, file.begin() + begin + size);
-                at = begin + size;
-            }
-            ReadBuffers(embedded);
-        }
-        else
-        {
-            json = BUJson::Parse(std::string(file.begin(), file.end()));
-            ReadBuffers({});
-        }
-    }
-
-    const std::vector<BUJson>& List(const char* name) const
-    {
-        static const std::vector<BUJson> nothing;
-        const BUJson* list = json.Find(name);
-        return list ? list->Items() : nothing;
-    }
-    const BUJson& Item(const char* name, uint32_t index) const
-    {
-        const std::vector<BUJson>& list = List(name);
-        if (index >= list.size())
-            throw std::runtime_error(path + " has an index that is too large in \"" + name + "\".");
-        return list[index];
-    }
-
-    // All values of an accessor, in groups of `parts`.
-    std::vector<float> Floats(uint32_t index, uint32_t parts) const
-    {
-        const BUJson& accessor = Item("accessors", index);
-        static const std::map<std::string, uint32_t> sizes = {
-            {"SCALAR", 1}, {"VEC2", 2}, {"VEC3", 3}, {"VEC4", 4}, {"MAT4", 16}};
-        const auto size = sizes.find(accessor["type"].AsString());
-        if (size == sizes.end() || size->second != parts || accessor.Find("sparse"))
-            throw std::runtime_error(path + " stores its data in a way that is not supported.");
-        const uint32_t component = accessor["componentType"].AsIndex(), count = accessor["count"].AsIndex();
-        const size_t width = component == kInt8 || component == kUint8     ? 1
-                             : component == kInt16 || component == kUint16 ? 2
-                                                                           : 4;
-        const BUJson* normalized = accessor.Find("normalized");
-        const bool isPart = normalized && normalized->AsBool();
-        const BUJson& view = Item("bufferViews", accessor["bufferView"].AsIndex());
-        const uint32_t buffer = view["buffer"].AsIndex();
-        if (buffer >= buffers.size())
-            throw std::runtime_error(path + " has an index that is too large in \"buffers\".");
-        const auto optional = [](const BUJson& from, const char* name, size_t other)
-        {
-            const BUJson* value = from.Find(name);
-            return value ? size_t(value->AsIndex()) : other;
-        };
-        const std::vector<uint8_t>& data = buffers[buffer];
-        const size_t begin = optional(view, "byteOffset", 0) + optional(accessor, "byteOffset", 0);
-        const size_t stride = optional(view, "byteStride", width * parts);
-        if (count && (begin > data.size() || stride > data.size() || stride < width * parts ||
-                      (count - 1) * uint64_t(stride) + width * parts > data.size() - begin))
-            throw std::runtime_error(path + " is cut off.");
-        std::vector<float> values;
-        values.reserve(size_t(count) * parts);
-        for (size_t i = 0; i < count; ++i)
-        {
-            for (size_t part = 0; part < parts; ++part)
-            {
-                const uint8_t* at = data.data() + begin + i * stride + part * width;
-                uint32_t bits = 0;
-                for (size_t k = 0; k < width; ++k)
-                    bits |= uint32_t(at[k]) << (8 * k);
-                float value = 0;
-                switch (component)
-                {
-                case kFloat: std::memcpy(&value, &bits, 4); break;
-                case kUint32: value = float(bits); break;
-                case kUint16: value = isPart ? bits / 65535.f : float(bits); break;
-                case kUint8: value = isPart ? bits / 255.f : float(bits); break;
-                case kInt16: value = isPart ? std::max(int16_t(bits) / 32767.f, -1.f) : float(int16_t(bits)); break;
-                case kInt8: value = isPart ? std::max(int8_t(bits) / 127.f, -1.f) : float(int8_t(bits)); break;
-                default: throw std::runtime_error(path + " has an unknown type of numbers.");
-                }
-                if (!std::isfinite(value))
-                    throw std::runtime_error(path + " has a value that is no number.");
-                values.push_back(value);
-            }
-        }
-        return values;
-    }
+    explicit SceneFile(const std::string& path) : GltfFile(ReadAll(path), path) {}
 
     std::vector<ANValue> Values(uint32_t index, uint32_t parts, bool isTurn) const
     {
@@ -660,73 +392,6 @@ public:
         }
         return nodes;
     }
-
-private:
-    void ReadBuffers(std::vector<uint8_t> embedded)
-    {
-        for (const BUJson& buffer : List("buffers"))
-        {
-            const BUJson* uri = buffer.Find("uri");
-            if (!uri)
-            {
-                buffers.push_back(std::move(embedded));
-                continue;
-            }
-            const std::string& text = uri->AsString();
-            const std::string marker = ";base64,";
-            if (text.compare(0, 5, "data:") == 0)
-            {
-                const size_t at = text.find(marker);
-                if (at == std::string::npos)
-                    throw std::runtime_error(path + " has data in an unknown form.");
-                buffers.push_back(FromBase64(text.substr(at + marker.size())));
-                continue;
-            }
-            // Only a file beside this one, so that a scene can't read others.
-            std::string name;
-            for (size_t i = 0; i < text.size(); ++i)
-            {
-                if (text[i] == '%' && i + 2 < text.size())
-                {
-                    name += char(std::strtoul(text.substr(i + 1, 2).c_str(), nullptr, 16));
-                    i += 2;
-                }
-                else
-                    name += text[i];
-            }
-            if (name.find_first_of("/\\:") != std::string::npos)
-                throw std::runtime_error(path + " needs a file in another folder: " + name);
-            buffers.push_back(
-                ReadAll((std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(name)).u8string()));
-        }
-    }
-    std::vector<uint8_t> FromBase64(const std::string& text) const
-    {
-        static const std::string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        std::vector<uint8_t> out;
-        uint32_t bits = 0;
-        int count = 0;
-        for (const char c : text)
-        {
-            if (c == '=')
-                break;
-            const size_t value = letters.find(c);
-            if (value == std::string::npos)
-                throw std::runtime_error(path + " has wrong data.");
-            bits = bits << 6 | uint32_t(value);
-            count += 6;
-            if (count >= 8)
-            {
-                count -= 8;
-                out.push_back(uint8_t(bits >> count));
-            }
-        }
-        return out;
-    }
-
-    std::string path;
-    BUJson json;
-    std::vector<std::vector<uint8_t>> buffers;
 };
 
 std::vector<BUMatrix> WorldOf(const std::vector<Node>& nodes, float time, bool atRest)
@@ -1046,49 +711,8 @@ void RZAnimScene::Save(const std::string& path) const
     const size_t count = skeleton.bones.size();
 
     Writer out;
-    BUJson nodes = BUJson::Array(), roots = BUJson::Array(), joints = BUJson::Array();
-    std::vector<BUJson> children(count, BUJson::Array());
-    std::vector<uint32_t> rootBones;
-    for (size_t i = 0; i < count; ++i)
-    {
-        joints.Add(uint64_t(i));
-        const uint32_t parent = skeleton.bones[i].parent;
-        if (parent < count)
-            children[parent].Add(uint64_t(i));
-        else
-            rootBones.push_back(uint32_t(i));
-    }
-    for (size_t i = 0; i < count; ++i)
-    {
-        CMTransforms bind = skeleton.bones[i].bind;
-        Mirror(bind);
-        BUJson node = WriteTransforms(BUJson::Object({{"name", BoneName(skeleton.bones[i])}}), bind);
-        if (!children[i].Items().empty())
-            node.Set("children", std::move(children[i]));
-        nodes.Add(std::move(node));
-    }
-    // A skin needs one bone above all others.
-    if (rootBones.size() > 1)
-    {
-        BUJson list = BUJson::Array();
-        for (const uint32_t bone : rootBones)
-            list.Add(bone);
-        roots.Add(uint64_t(nodes.Items().size()));
-        nodes.Add(BUJson::Object({{"name", "Skeleton"}, {"children", std::move(list)}}));
-    }
-    else
-        roots.Add(rootBones.at(0));
-
-    std::vector<float> inverse;
-    for (const BUMatrix& world : skeleton.WorldPose(BindPose(skeleton)))
-    {
-        const BUMatrix m = Mirror(Invert(world));
-        for (int c = 0; c < 4; ++c)
-            for (int r = 0; r < 4; ++r)
-                inverse.push_back(r == 3 ? float(c == 3) : m.m[c][r]);
-    }
-    const BUJson skin = BUJson::Object(
-        {{"joints", std::move(joints)}, {"inverseBindMatrices", out.Accessor(inverse, "MAT4", 16, kFloat)}});
+    SkeletonNodes scene = WriteSkeleton(out, skeleton);
+    BUJson &nodes = scene.nodes, &roots = scene.roots;
 
     BUJson meshes = BUJson::Array();
     std::vector<Mesh> bones;
@@ -1164,7 +788,7 @@ void RZAnimScene::Save(const std::string& path) const
     BUJson json = BUJson::Object();
     json.Set("asset", BUJson::Object({{"version", "2.0"}, {"generator", "PKZLib"}}));
     json.Set("scene", 0).Set("scenes", BUJson::Array({BUJson::Object({{"nodes", std::move(roots)}})}));
-    json.Set("nodes", std::move(nodes)).Set("meshes", std::move(meshes)).Set("skins", BUJson::Array({skin}));
+    json.Set("nodes", std::move(nodes)).Set("meshes", std::move(meshes)).Set("skins", BUJson::Array({scene.skin}));
     json.Set("materials",
              BUJson::Array({BUJson::Object(
                  {{"name", "Body"},
@@ -1172,27 +796,8 @@ void RZAnimScene::Save(const std::string& path) const
                                                            {"metallicFactor", 0},
                                                            {"roughnessFactor", .7}})}})}));
     json.Set("animations", std::move(animations));
-    json.Set("accessors", out.accessors).Set("bufferViews", out.views);
-    json.Set("buffers", BUJson::Array({BUJson::Object({{"byteLength", uint64_t(out.bytes.size())}})}));
 
-    std::string text = json.Write();
-    text.resize((text.size() + 3) / 4 * 4, ' ');
-    out.bytes.resize((out.bytes.size() + 3) / 4 * 4);
-    std::vector<uint8_t> file;
-    const auto word = [&](size_t value)
-    {
-        for (int i = 0; i < 4; ++i)
-            file.push_back(uint8_t(value >> (8 * i)));
-    };
-    word(0x46546C67);
-    word(2);
-    word(12 + 8 + text.size() + 8 + out.bytes.size());
-    word(text.size());
-    word(0x4E4F534A);
-    file.insert(file.end(), text.begin(), text.end());
-    word(out.bytes.size());
-    word(0x004E4942);
-    file.insert(file.end(), out.bytes.begin(), out.bytes.end());
+    const std::vector<uint8_t> file = out.Finish(json);
     const std::string description = Describe(*this).Write(true);
     WriteAll(path, file.data(), file.size());
     WriteAll(DescriptionPath(path), description.data(), description.size());

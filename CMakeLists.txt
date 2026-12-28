@@ -25,7 +25,9 @@ set(PKZLIB_TEXTURES "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/textures")
 if(NOT EXISTS "${PKZLIB_TEXTURES}/rexglue/CMakeLists.txt")
     message(FATAL_ERROR "thirdparty/textures is empty: run `git submodule update --init` in PKZLib")
 endif()
-add_subdirectory("${PKZLIB_TEXTURES}/rexglue" EXCLUDE_FROM_ALL)
+if(NOT TARGET rexglue_textures)
+    add_subdirectory("${PKZLIB_TEXTURES}/rexglue" EXCLUDE_FROM_ALL)
+endif()
 
 set(PKZLIB_SQUISH "${PKZLIB_TEXTURES}/libsquish/lib/src")
 add_library(pkzlib_textures STATIC
@@ -59,6 +61,8 @@ add_library(pkzlib_animation STATIC
     Resource/RZAnimEdit.cpp
     Resource/RZModelCopy.cpp
     Resource/RZAnimScene.cpp
+    Resource/detail/GltfFile.cpp
+    Resource/detail/GltfSkeleton.cpp
     Resource/RZCutscene.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
