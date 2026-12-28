@@ -107,6 +107,8 @@ if(PKZLIB_BUILD_TOOLS)
     target_link_libraries(pkzanim PRIVATE pkzlib)
     add_executable(pkzmodel tools/pkzmodel.cpp)
     target_link_libraries(pkzmodel PRIVATE pkzlib)
+    add_executable(pkzrip tools/pkzrip.cpp)
+    target_link_libraries(pkzrip PRIVATE pkzlib)
 endif()
 
 if(PKZLIB_BUILD_TESTS)
