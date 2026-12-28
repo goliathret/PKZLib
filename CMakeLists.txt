@@ -64,6 +64,7 @@ add_library(pkzlib_animation STATIC
     Resource/detail/GltfFile.cpp
     Resource/detail/GltfSkeleton.cpp
     Resource/detail/ResourcePackage.cpp
+    Resource/detail/TriangleStrips.cpp
     Resource/RZCutscene.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
