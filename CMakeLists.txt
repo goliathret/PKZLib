@@ -145,6 +145,10 @@ if(PKZLIB_BUILD_TESTS)
     target_link_libraries(pkzlib_animation_scene_test PRIVATE pkzlib)
     add_test(NAME pkzlib_animation_scene COMMAND pkzlib_animation_scene_test)
 
+    add_executable(pkzlib_model_files_test tests/model_files_test.cpp)
+    target_link_libraries(pkzlib_model_files_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_model_files COMMAND pkzlib_model_files_test)
+
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)
     add_test(NAME pkzlib_texture_io COMMAND pkzlib_texture_io_test)
