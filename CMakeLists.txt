@@ -80,6 +80,7 @@ add_library(pkzlib_resources STATIC
     Resource/RZEnvironment.cpp
     Resource/RZParamGraph.cpp
     Resource/ResourceLookup.cpp
+    Resource/RZModelFiles.cpp
     Resource/TextureUsage.cpp)
 target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pkzlib_resources PUBLIC cxx_std_17)
