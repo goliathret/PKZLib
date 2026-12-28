@@ -334,8 +334,13 @@ public:
     }
 
 private:
-    static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian)
+    // Far more than any package has. A file made to be deeper would use up the stack.
+    static constexpr uint32_t kMostNested = 256;
+
+    static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian, uint32_t depth = 0)
     {
+        if (depth > kMostNested)
+            throw std::runtime_error("Chunks are nested too deeply");
         if (pos + 8 > size)
             throw std::runtime_error("Failed to read chunk header");
 
@@ -401,7 +406,7 @@ private:
             while (bytesRead < chunk.length)
             {
                 const size_t childStart = pos;
-                CMChunk child = ReadInternal(data, size, pos, isLittleEndian);
+                CMChunk child = ReadInternal(data, size, pos, isLittleEndian, depth + 1);
                 const uint64_t childTotal = pos - childStart;
                 bytesRead += childTotal;
                 chunk.children.push_back(std::move(child));
