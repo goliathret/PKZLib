@@ -1,23 +1,25 @@
 #include "RZModelCopy.h"
 #include "../BaseUtils/BUCRC.h"
 #include "../Geo/MaterialInfo.h"
-#include "../Package/PKChunkBuilders.h"
 #include "ResourceReferences.h"
+#include "detail/ResourcePackage.h"
 #include <algorithm>
 #include <map>
 #include <set>
+
+using namespace pkzlib::package_detail;
 
 namespace
 {
 constexpr size_t kSubModelSize = 80, kSubModelCRC = 64;
 
 // The order in which the game needs them: a material looks for its textures only once, when it is loaded.
-struct Library
+struct LibraryType
 {
     uint32_t type, id;
     uint16_t version;
 };
-constexpr Library kLibraries[] = {
+constexpr LibraryType kLibraries[] = {
     {kCMResourceType_Texture, Gen_TextureLibrary, 2},
     {kCMResourceType_Geometry, Gen_GeometryLibrary, 3},
     {kCMResourceType_Hierarchy, Gen_HierarchyLibrary, 3},
@@ -93,19 +95,6 @@ std::vector<uint32_t> PartCRCs(const CMChunk& record)
             crcs.push_back(Word(*parts, sizeof(uint32_t) + i * kSubModelSize + kSubModelCRC));
     }
     return crcs;
-}
-
-// The same resource with another name and place. All else in the header stays, also the CRC of the buffers: the game
-// only compares it between packages that have the same resource.
-CMChunk WithHeader(const CMChunk& chunk, uint32_t crc, const std::string& name, uint64_t offset)
-{
-    CMChunk copy = chunk;
-    CMChunk* header = copy.FindChild(GenSub_ResourceHeader);
-    const CMChunkResourceHeader old(*header);
-    *header = CMChunkResourceHeader::Build(crc, old.GetRawResourceType(), old.GetLanguageMask(), old.GetQualityLevel(),
-                                           offset, old.GetPostLoadDataCRC(), name, header->isLittleEndian,
-                                           old.bWideOffset, header->version);
-    return copy;
 }
 
 bool HasPostLoad(const CMChunkResourceHeader& header)
@@ -204,7 +193,7 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
             continue;
         }
         const auto library = std::find_if(std::begin(kLibraries), std::end(kLibraries),
-                                          [&](const Library& entry) { return entry.type == key.first; });
+                                          [&](const LibraryType& entry) { return entry.type == key.first; });
         if (found == records.end() || library == std::end(kLibraries))
         {
             result.missing.push_back(item);
@@ -233,55 +222,28 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
         }
     }
 
-    // The places of the buffers are part of the records, but do not change their size. So they are filled in last.
-    CMChunk root = PKChunkBuilders::Root();
-    root.AddChild(PKChunkBuilders::PackageHeader(options.packageId, options.name));
-    root.AddChild(PKChunkBuilders::Languages({1, 2, 5, 3, 4}));
-    root.AddChild(PKChunkBuilders::ExportContext("HiRez", "Xbox360", "WorldWide"));
-    root.AddChild(PKChunkBuilders::LodDistances(0, 3, 6, 18));
-    const size_t firstLibrary = root.children.size();
-    for (const Library& entry : kLibraries)
+    std::vector<Library> libraries;
+    for (const LibraryType& entry : kLibraries)
     {
-        const auto& all = taken[entry.type];
-        if (all.empty())
-            continue;
-        CMChunk& library = root.AddChild(CMChunk::Container(entry.id, entry.version));
-        library.AddChild(CMChunk::Leaf(GenSub_Info, 1, {})).Append<uint32_t>(static_cast<uint32_t>(all.size()));
-        for (const CMChunk* record : all)
-            library.AddChild(*record);
-    }
-    std::vector<CMChunk> buffers;
-    uint64_t offset = root.SerializedSize();
-    for (size_t i = firstLibrary; i < root.children.size(); ++i)
-    {
-        for (CMChunk& record : root.children[i].children)
+        Library& library = libraries.emplace_back(Library{entry.id, entry.version, {}});
+        for (const CMChunk* record : taken[entry.type])
         {
-            if (record.GetMaskedID() != GenSub_Resource)
-                continue;
-            const CMChunkResourceHeader header(*record.FindChild(GenSub_ResourceHeader));
+            const CMChunkResourceHeader header(*record->FindChild(GenSub_ResourceHeader));
             const bool isModel = Key{header.GetRawResourceType(), header.GetCRC()} == wanted;
             const uint32_t newCRC = isModel ? result.crc : header.GetCRC();
             const std::string name = isModel ? options.name : header.GetName();
+            Resource& resource = library.resources.emplace_back();
+            resource.record = WithHeader(*record, newCRC, name, header.GetDataOffset());
             if (!HasPostLoad(header))
-            {
-                record = WithHeader(record, newCRC, name, header.GetDataOffset());
                 continue;
-            }
             const CMChunk* buffer = source.FindRootAtOffset(header.GetDataOffset());
             const CMChunk* owner = buffer && buffer->GetMaskedID() == Gen_PostLoadData
                                        ? buffer->FindChild(GenSub_ResourceHeader) : nullptr;
             if (!owner || CMChunkResourceHeader(*owner).GetCRC() != header.GetCRC())
                 throw std::runtime_error("the package has no data for " + header.GetName());
-            record = WithHeader(record, newCRC, name, offset);
-            buffers.push_back(WithHeader(*buffer, newCRC, name, offset));
-            offset += buffers.back().SerializedSize();
+            resource.buffers = WithHeader(*buffer, newCRC, name, 0);
         }
     }
-    if (offset > UINT32_MAX)
-        throw std::runtime_error("the package gets too large");
-    for (CMChunk& buffer : buffers)
-        root.AddChild(std::move(buffer));
-    result.package.insert(std::move(root));
-    result.package.ComputeLengths();
+    result.package = BuildPackage(options.packageId, options.name, std::move(libraries));
     return result;
 }
