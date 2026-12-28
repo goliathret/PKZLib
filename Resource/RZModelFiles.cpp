@@ -527,6 +527,26 @@ void RipInto(const PKPackage& source, uint32_t skeletonCRC, const std::vector<ui
 }
 } // namespace
 
+uint32_t RZModelFiles::Find(const PKPackage& source, uint32_t type, const std::string& name)
+{
+    uint32_t crc = 0;
+    source.ForEachChunk(
+        [&](const CMChunk& chunk)
+        {
+            if (chunk.GetMaskedID() != GenSub_ResourceHeader)
+                return;
+            const CMChunkResourceHeader header(chunk);
+            if (header.GetRawResourceType() == type && (header.GetName() == name || header.GetName() == name + "[Hi]"))
+                crc = header.GetCRC();
+        });
+    if (!crc)
+    {
+        const char* kind = type == kCMResourceType_Geometry ? "model " : type == kCMResourceType_Hierarchy ? "skeleton " : "";
+        throw std::runtime_error(std::string("the package has no ") + kind + name);
+    }
+    return crc;
+}
+
 RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, uint32_t skeleton, const std::vector<uint32_t>& models,
                                        const fs::path& folder)
 {

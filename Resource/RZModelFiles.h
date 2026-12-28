@@ -28,6 +28,9 @@ public:
         std::vector<std::string> notes;
     };
 
+    // The CRC of a resource of this type, such as kCMResourceType_Geometry. The [Hi] behind most names can be left out.
+    static uint32_t Find(const PKPackage& source, uint32_t type, const std::string& name);
+
     // The folder has to be new or empty. The skeleton and the models go by CRC.
     static Report Rip(const PKPackage& source, uint32_t skeleton, const std::vector<uint32_t>& models,
                       const std::filesystem::path& folder);

@@ -50,23 +50,10 @@ uint32_t Number(const std::string& word, uint32_t most, const std::string& what)
     throw std::runtime_error(what + " can not be " + word);
 }
 
-uint32_t Find(const PKPackage& package, uint32_t type, const std::string& text, const char* what)
+// By name, or by CRC as 0x17CE8E22.
+uint32_t Find(const PKPackage& package, uint32_t type, const std::string& text)
 {
-    if (text.rfind("0x", 0) == 0)
-        return Number(text, UINT32_MAX, std::string("the CRC of a ") + what);
-    uint32_t crc = 0;
-    package.ForEachChunk(
-        [&](const CMChunk& chunk)
-        {
-            if (chunk.GetMaskedID() != GenSub_ResourceHeader)
-                return;
-            const CMChunkResourceHeader header(chunk);
-            if (header.GetRawResourceType() == type && (header.GetName() == text || header.GetName() == text + "[Hi]"))
-                crc = header.GetCRC();
-        });
-    if (!crc)
-        throw std::runtime_error(std::string("the package has no ") + what + " " + text);
-    return crc;
+    return text.rfind("0x", 0) == 0 ? Number(text, UINT32_MAX, "a CRC") : RZModelFiles::Find(package, type, text);
 }
 
 struct Words
@@ -112,8 +99,8 @@ int Rip(const Words& words)
     const PKPackage source = Open(words.plain[0]);
     std::vector<uint32_t> models;
     for (size_t i = 2; i < words.plain.size(); ++i)
-        models.push_back(Find(source, kCMResourceType_Geometry, words.plain[i], "model"));
-    const auto report = RZModelFiles::Rip(source, Find(source, kCMResourceType_Hierarchy, words.skeleton, "skeleton"),
+        models.push_back(Find(source, kCMResourceType_Geometry, words.plain[i]));
+    const auto report = RZModelFiles::Rip(source, Find(source, kCMResourceType_Hierarchy, words.skeleton),
                                           models, std::filesystem::u8path(words.plain[1]));
     Print("model    ", report.models);
     Print("texture  ", report.textures);
