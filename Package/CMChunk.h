@@ -400,7 +400,7 @@ private:
                 throw std::runtime_error("Child chunk length exceeds available data");
 
             if (chunk.length > 0)
-                chunk.children.reserve(static_cast<size_t>(chunk.length / 16) + 1);
+                chunk.children.reserve(std::min<size_t>(static_cast<size_t>(chunk.length / 16) + 1, 64));
 
             uint64_t bytesRead = 0;
             while (bytesRead < chunk.length)
