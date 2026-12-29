@@ -97,7 +97,7 @@ public:
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         file.close();
         ReadFromMemory(bytes);
-        sourcePath = std::filesystem::u8path(filePath);
+        sourcePath = filePath;
     }
 
     void ReadFromMemory(const std::vector<uint8_t>& bytes)

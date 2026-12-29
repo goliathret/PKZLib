@@ -73,6 +73,14 @@ public:
             header.data[at + size_t(i)] = static_cast<uint8_t>(crc >> (header.isLittleEndian ? 8 * i : 24 - 8 * i));
     }
 
+    static void SetDataOffset(CMChunk& header, uint64_t offset)
+    {
+        const CMChunkResourceHeader old(header);
+        const size_t size = old.bWideOffset ? 8 : 4, at = old.bWideOffset || old.version <= 3 ? 16 : 12;
+        for (size_t i = 0; i < size; ++i)
+            header.data[at + i] = static_cast<uint8_t>(offset >> 8 * (header.isLittleEndian ? i : size - 1 - i));
+    }
+
     CMResourceType GetResourceType() const { return static_cast<CMResourceType>(uiResourceType); }
     std::string GetResourceTypeName() const { return ToString(GetResourceType()); }
     uint32_t GetRawResourceType() const { return uiResourceType; }

@@ -1,6 +1,10 @@
 #include "GameObj/GOTrigger.h"
+#include "BaseUtils/BUCRC.h"
 #include "Package/PKPackageBuilder.h"
 
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -18,8 +22,164 @@ static void Reject(F operation)
     throw std::runtime_error("invalid operation accepted");
 }
 
+static CMChunk Resource(const std::string& name, std::vector<uint8_t> data)
+{
+    const CMChunk header =
+        CMChunkResourceHeader::Build(BUCRC().Generate(name), kCMResourceType_Texture, 31, 0, 0, 7, name);
+    CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
+    resource.insert(header);
+    resource.insert(CMChunk::Container(Gen_PostLoadData, 1)).insert(header);
+    resource.last().insert(CMChunk::Leaf(Texture_Data, 7, std::move(data)));
+    return resource;
+}
+
+static std::vector<uint8_t> Written(const CMChunk& chunk)
+{
+    std::vector<uint8_t> bytes;
+    chunk.Write(bytes, false);
+    return bytes;
+}
+
+static void Scripts()
+{
+    using namespace PKChunkBuilders;
+    const auto take = [](const PKPackage& from, const std::string& name)
+    { return Take(from, kCMResourceType_Texture, name); };
+    const CMChunk one = Resource("One", {1, 2, 3}), two = Resource("Two[Hi]", {4}), three = Resource("Three", {5, 6});
+
+    PKPackage pak;
+    pak.insert(PackageRoot(9, "Script"));
+    pak.last().insert(EmptyLibrary(Gen_TextureLibrary, 2));
+    pak.last().last().insert(one);
+    pak.last().last().insert(two);
+    Link(pak);
+    const std::vector<uint8_t> first = pak.Serialize();
+    Link(pak);
+    Check(pak.Serialize() == first);
+
+    // The game finds the data by the place in the file
+    PKPackage read;
+    read.ReadFromMemoryAutoEndian(first);
+    Check(read.Serialize() == first);
+    const CMChunk& library = *read.last().FindChild(Gen_TextureLibrary);
+    size_t at = 0;
+    Check(library.FindChild(GenSub_Info)->Read<uint32_t>(at) == 2);
+    Check(read.last().last().GetMaskedID() == Gen_PostLoadData);
+    Check(Written(take(read, "One")) == Written(one) && Written(take(read, "Two")) == Written(two));
+    char crc[16];
+    std::snprintf(crc, sizeof(crc), "0x%08X", static_cast<unsigned>(BUCRC().Generate("One")));
+    Check(Written(take(read, crc)) == Written(one));
+    Reject([&] { take(read, "Tw"); });
+
+    // The data keeps its order, even if that is not the one of the resources
+    PKPackage turned = read;
+    std::swap(turned.last().FindChild(Gen_TextureLibrary)->children[1],
+              turned.last().FindChild(Gen_TextureLibrary)->children[2]);
+    const std::vector<uint8_t> before = turned.Serialize();
+    Link(turned);
+    Check(turned.Serialize() == before);
+
+    // One more in a package that is there already
+    read.last().FindChild(Gen_TextureLibrary)->insert(three);
+    Reject([&] { take(read, "Nothing"); });
+    Link(read);
+    PKPackage more;
+    more.ReadFromMemoryAutoEndian(read.Serialize());
+    Check(more.last().FindChild(Gen_TextureLibrary)->FindChildren(GenSub_Resource).size() == 3);
+    at = 0;
+    Check(more.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info)->Read<uint32_t>(at) == 3);
+    Check(Written(take(more, "One")) == Written(one) && Written(take(more, "Two")) == Written(two) &&
+          Written(take(more, "Three")) == Written(three));
+
+    // Some packages of the game have another count. It stays, if nobody changes the library
+    CMChunk& info = *more.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info);
+    info.data[3] = 9;
+    Link(more);
+    Check(more.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info)->data[3] == 9);
+
+    // Lengths that somebody has worked out before, and libraries of the same size that move
+    PKPackage early;
+    early.insert(PackageRoot(9, "Script"));
+    early.last().insert(EmptyLibrary(Gen_FontLibrary, 1));
+    early.last().insert(EmptyLibrary(Gen_TextureLibrary, 2)).insert(one);
+    early.last().last().children.back().children.pop_back(); // without data
+    early.last().insert(EmptyLibrary(Gen_HUDLibrary, 1));
+    early.last().children[5].insert(two);
+    early.ComputeLengths();
+    Link(early);
+    at = 0;
+    Check(early.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info)->Read<uint32_t>(at) == 2);
+    early.last().children.erase(early.last().children.begin() + 4);
+    Link(early);
+    Check(Written(take(early, "Two")) == Written(two));
+
+    // A resource that is changed for another one or goes away takes its data along
+    PKPackage other;
+    other.ReadFromMemoryAutoEndian(first);
+    CMChunk* textures = other.last().FindChild(Gen_TextureLibrary);
+    *textures->FindChildren(GenSub_Resource)[0] = take(pak, "One");
+    Link(other);
+    Check(other.GetPackageSize() == first.size() && Written(take(other, "One")) == Written(one));
+    other.last().FindChild(Gen_TextureLibrary)->children.pop_back();
+    Link(other);
+    Check(other.last().FindChildren(Gen_PostLoadData).size() == 1 && Written(take(other, "One")) == Written(one));
+
+    // What can not be put together is said, and stays as it was
+    const auto fails = [&](const auto& change)
+    {
+        PKPackage wrong;
+        wrong.ReadFromMemoryAutoEndian(first);
+        change(wrong.last());
+        const std::vector<uint8_t> before = wrong.Serialize();
+        Reject([&] { Link(wrong); });
+        Check(wrong.Serialize() == before);
+    };
+    fails([&](CMChunk& root) { root.last().insert(three); });
+    fails([&](CMChunk& root) { root.insert(three); });
+    fails([&](CMChunk& root) { root.children.pop_back(); });
+    fails([&](CMChunk& root)
+    {
+        CMChunk foreign = Resource("Uno", {1, 2, 3}); // the place of another one
+        foreign.children.pop_back();
+        CMChunkResourceHeader::SetDataOffset(*foreign.FindChild(GenSub_ResourceHeader), root.last().offset);
+        root.FindChild(Gen_TextureLibrary)->insert(foreign);
+    });
+    fails([&](CMChunk& root)
+    {
+        CMChunk little = three;
+        little.FindChild(GenSub_ResourceHeader)->isLittleEndian = true;
+        root.FindChild(Gen_TextureLibrary)->insert(little);
+    });
+    PKPackage none;
+    Reject([&] { Link(none); });
+    PKPackage lost = pak;
+    lost.last().children.pop_back();
+    Reject([&] { Link(lost); });
+    PKPackage twice = pak;
+    twice.last().FindChild(Gen_TextureLibrary)->insert(one);
+    Link(twice);
+    Reject([&] { take(twice, "One"); });
+
+    // A chunk in a file
+    const auto path = std::filesystem::temp_directory_path() / "pkzlib_insert_test.chunk";
+    CMChunk little = CMChunk::Leaf(Texture_Data, 7, {});
+    little.isLittleEndian = true;
+    little.Append<uint32_t>(5);
+    little.WriteToFile(path);
+    at = 0;
+    Check(CMChunk::ReadFromFile(path, true).Read<uint32_t>(at) == 5);
+    one.WriteToFile(path);
+    Check(Written(CMChunk::ReadFromFile(path)) == Written(one));
+    std::ofstream(path, std::ios::binary | std::ios::app) << "more";
+    Reject([&] { CMChunk::ReadFromFile(path); });
+    std::filesystem::remove(path);
+    Reject([&] { CMChunk::ReadFromFile(path); });
+    Reject([&] { one.WriteToFile(path / "nowhere"); });
+}
+
 int main()
 {
+    Scripts();
     for (bool little : {false, true})
     {
         PKPackage pak;
