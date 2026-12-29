@@ -1,9 +1,13 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <algorithm>
@@ -333,7 +337,47 @@ public:
         return chunk;
     }
 
+    // A chunk in a file of its own, just as it stands in a package.
+    static CMChunk ReadFromFile(const std::filesystem::path& path, bool isLittleEndian = false)
+    {
+        std::ifstream file;
+        std::error_code ignored;
+        if (std::filesystem::is_regular_file(path, ignored)) // and no device, which would wait for the keyboard
+            file.open(path, std::ios::binary);
+        if (!file.is_open())
+            throw std::runtime_error("cannot open " + PathText(path));
+        const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        try
+        {
+            size_t size = 0;
+            CMChunk chunk = Read(bytes.data(), bytes.size(), isLittleEndian, &size);
+            if (size != bytes.size())
+                throw std::runtime_error("There is more than one chunk");
+            return chunk;
+        }
+        catch (const std::exception& error)
+        {
+            throw std::runtime_error(PathText(path) + " is damaged: " + error.what());
+        }
+    }
+
+    void WriteToFile(const std::filesystem::path& path) const
+    {
+        std::ofstream file(path, std::ios::binary);
+        if (!file.is_open())
+            throw std::runtime_error("cannot write " + PathText(path));
+        Write(file, isLittleEndian);
+        if (!file.flush())
+            throw std::runtime_error("cannot write " + PathText(path));
+    }
+
 private:
+    static std::string PathText(const std::filesystem::path& path)
+    {
+        const auto text = path.u8string(); // of char8_t since C++20
+        return std::string(text.begin(), text.end());
+    }
+
     // Far more than any package has. A file made to be deeper would use up the stack.
     static constexpr uint32_t kMostNested = 256;
 
