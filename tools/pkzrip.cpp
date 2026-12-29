@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "../Resource/RZModelFiles.h"
-#include "../Resource/ResourceHeader.h"
 
 namespace
 {
@@ -17,7 +16,7 @@ constexpr const char* kUsage =
     "\n"
     "  rip <in.pkz> <folder> --skeleton <name> <model>...\n"
     "      writes for each model a .glb, and a .chunk for each surface with its shader containers.\n"
-    "      The textures become .dds. The folder has to be new or empty\n"
+    "      The textures become .dds. Files that are there already stay as they are\n"
     "  build <folder> <out.pkz>\n"
     "      makes a package of the files. What nobody changed is as it was, byte for byte\n"
     "      --name <name>      of the package, else the name of the file\n"
@@ -48,12 +47,6 @@ uint32_t Number(const std::string& word, uint32_t most, const std::string& what)
             return static_cast<uint32_t>(value);
     }
     throw std::runtime_error(what + " can not be " + word);
-}
-
-// By name, or by CRC as 0x17CE8E22.
-uint32_t Find(const PKPackage& package, uint32_t type, const std::string& text)
-{
-    return text.rfind("0x", 0) == 0 ? Number(text, UINT32_MAX, "a CRC") : RZModelFiles::Find(package, type, text);
 }
 
 struct Words
@@ -96,17 +89,14 @@ int Rip(const Words& words)
 {
     if (words.plain.size() < 3 || words.skeleton.empty())
         throw std::runtime_error("rip needs a package, a folder, --skeleton and at least one model");
-    const PKPackage source = Open(words.plain[0]);
-    std::vector<uint32_t> models;
-    for (size_t i = 2; i < words.plain.size(); ++i)
-        models.push_back(Find(source, kCMResourceType_Geometry, words.plain[i]));
-    const auto report = RZModelFiles::Rip(source, Find(source, kCMResourceType_Hierarchy, words.skeleton),
-                                          models, std::filesystem::u8path(words.plain[1]));
+    const auto report =
+        RZModelFiles::Rip(Open(words.plain[0]), words.skeleton, {words.plain.begin() + 2, words.plain.end()},
+                          std::filesystem::u8path(words.plain[1]));
     Print("model    ", report.models);
     Print("texture  ", report.textures);
     Print("MISSING  ", report.missing);
-    std::printf("%s: %zu models and %zu textures. They give the same back as in the package\n", words.plain[1].c_str(),
-                report.models.size(), report.textures.size());
+    std::printf("%s: %zu models and %zu textures\n", words.plain[1].c_str(), report.models.size(),
+                report.textures.size());
     return 0;
 }
 

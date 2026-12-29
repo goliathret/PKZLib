@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// Rips models out of a package into a folder of files that other programs can edit, and builds a package from them:
+// Rips models out of a package into files that other programs can edit, and loads them again for another package:
 //
 //     skeleton.chunk              the bones that the models hang on
 //     <model>/<model>.glb         the mesh with its weights and shapes, for Blender and others
@@ -15,8 +15,8 @@
 //     textures/<texture>.dds      the picture
 //     textures/<texture>.chunk    how the game stores the picture
 //
-// A .chunk has one or more chunks of a package, just as they stand there. What nobody changed goes back byte for byte.
-// A .glb that was changed is packed again in the format that its surfaces need.
+// A .chunk is one chunk of a package, just as it stands there. What nobody changed goes back byte for byte. A .glb that
+// was changed is packed again in the format that its surfaces need.
 class RZModelFiles
 {
 public:
@@ -28,12 +28,15 @@ public:
         std::vector<std::string> notes;
     };
 
-    // The CRC of a resource of this type, such as kCMResourceType_Geometry. The [Hi] behind most names can be left out.
-    static uint32_t Find(const PKPackage& source, uint32_t type, const std::string& name);
-
-    // The folder has to be new or empty. The skeleton and the models go by CRC.
-    static Report Rip(const PKPackage& source, uint32_t skeleton, const std::vector<uint32_t>& models,
+    // The skeleton and the models go by name, see PKChunkBuilders::Take. Files that are there already stay as they are.
+    static Report Rip(const PKPackage& source, const std::string& skeleton, const std::vector<std::string>& models,
                       const std::filesystem::path& folder);
+
+    // All textures or models of the folder, each as one chunk for insert(). PKChunkBuilders::Link comes after them.
+    static std::vector<CMChunk> LoadTextures(const std::filesystem::path& folder, Report* report = nullptr);
+    static std::vector<CMChunk> LoadModels(const std::filesystem::path& folder, Report* report = nullptr);
+
+    // A package of both.
     static PKPackage Build(const std::filesystem::path& folder, uint32_t packageId, const std::string& name,
                            Report* report = nullptr);
 };

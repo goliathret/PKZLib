@@ -1,18 +1,16 @@
 #include "RZModelFiles.h"
 #include "../BaseUtils/BUCRC.h"
 #include "../Geo/MaterialInfo.h"
-#include "RZModelCopy.h"
+#include "../Package/PKChunkBuilders.h"
 #include "RZModelScene.h"
 #include "RZTexture.h"
 #include "ResourceReferences.h"
 #include "detail/GltfFile.h"
-#include "detail/ResourcePackage.h"
 #include <algorithm>
-#include <map>
+#include <cstdio>
 #include <set>
 #include <tuple>
 
-using namespace pkzlib::package_detail;
 using pkzlib::gltf::ReadAll;
 using pkzlib::gltf::WriteAll;
 namespace fs = std::filesystem;
@@ -26,34 +24,20 @@ constexpr const char* kTextures = "textures";
 
 // ---- Files ----
 
-void WriteChunks(const fs::path& path, const std::vector<const CMChunk*>& chunks)
-{
-    std::vector<uint8_t> bytes;
-    for (const CMChunk* chunk : chunks)
-        chunk->Write(bytes, false);
-    WriteAll(path.u8string(), bytes.data(), bytes.size());
-}
+// In the order in which they are written. The first of each resource is the one that says whose they are.
+using Files = std::vector<std::pair<fs::path, std::vector<uint8_t>>>;
 
-std::vector<CMChunk> ReadChunks(const fs::path& path, size_t count)
+// What is there already stays as it is, as somebody may have changed it.
+void WriteNew(const fs::path& path, const std::vector<uint8_t>& bytes)
 {
-    const std::vector<uint8_t> bytes = ReadAll(path.u8string());
-    std::vector<CMChunk> chunks;
-    try
-    {
-        for (size_t at = 0; at < bytes.size();)
-        {
-            size_t size = 0;
-            chunks.push_back(CMChunk::Read(bytes.data() + at, bytes.size() - at, false, &size));
-            at += size;
-        }
-    }
-    catch (const std::exception& error)
-    {
-        throw std::runtime_error(path.u8string() + " is damaged: " + error.what());
-    }
-    if (chunks.size() != count)
-        throw std::runtime_error(path.u8string() + " is damaged: it has another number of chunks");
-    return chunks;
+    if (fs::exists(path))
+        return;
+    fs::create_directories(path.parent_path());
+    // Under another name first, so that nothing is there by halves when the program is stopped.
+    fs::path part = path;
+    part += ".part";
+    WriteAll(part.u8string(), bytes.data(), bytes.size());
+    fs::rename(part, path);
 }
 
 std::vector<uint8_t> Bytes(const CMChunk& chunk)
@@ -109,74 +93,29 @@ CMChunk& Need(CMChunk& chunk, uint32_t id, const std::string& what)
         throw std::runtime_error(what + " is damaged: a part of it is not there");
     return *child;
 }
-CMChunkResourceHeader HeaderOf(const Resource& resource)
+CMChunkResourceHeader HeaderOf(const CMChunk& resource)
 {
-    const CMChunk* header = resource.record.FindChild(GenSub_ResourceHeader);
+    const CMChunk* header = resource.FindChild(GenSub_ResourceHeader);
     if (!header)
         throw std::runtime_error("a resource has no header");
     return CMChunkResourceHeader(*header);
 }
 
-// The place of the buffers is that of the package, so it is no part of a file.
-Resource Take(const PKPackage& package, const CMChunk& record)
-{
-    const CMChunkResourceHeader header(*record.FindChild(GenSub_ResourceHeader));
-    Resource resource{WithHeader(record, header.GetCRC(), header.GetName(), 0), std::nullopt};
-    if (!header.GetDataOffset() || header.GetDataOffset() == UINT32_MAX)
-        return resource;
-    const CMChunk* buffers = package.FindRootAtOffset(header.GetDataOffset());
-    const CMChunk* owner = buffers && buffers->GetMaskedID() == Gen_PostLoadData
-                               ? buffers->FindChild(GenSub_ResourceHeader) : nullptr;
-    if (!owner || CMChunkResourceHeader(*owner).GetCRC() != header.GetCRC())
-        throw std::runtime_error("the package has no data for " + header.GetName());
-    resource.buffers = WithHeader(*buffers, header.GetCRC(), header.GetName(), 0);
-    return resource;
-}
-
-const CMChunk* Find(const PKPackage& package, uint32_t type, uint32_t crc)
-{
-    const CMChunk* found = nullptr;
-    for (const CMChunk& root : package.rootChunks)
-    {
-        if (root.GetMaskedID() != Root)
-            continue;
-        for (const CMChunk& library : root.children)
-        {
-            if (library.GetMaskedID() == Gen_PostLoadData)
-                continue;
-            for (const CMChunk* record : library.FindChildren(GenSub_Resource))
-            {
-                const CMChunk* chunk = record->FindChild(GenSub_ResourceHeader);
-                if (!chunk)
-                    continue;
-                const CMChunkResourceHeader header(*chunk);
-                if (header.GetRawResourceType() != type || header.GetCRC() != crc)
-                    continue;
-                if (found)
-                    throw std::runtime_error(header.GetName() + " is there for more than one language");
-                found = record;
-            }
-        }
-    }
-    return found;
-}
-
 // The game keeps what it has loaded by this number, so other data needs another one.
-void SetChecksum(Resource& resource, const std::string& name, uint32_t crc)
+void SetChecksum(CMChunk& resource, const std::string& name, uint32_t crc)
 {
-    for (CMChunk* owner : {&resource.record, &*resource.buffers})
+    for (CMChunk* owner : {&resource, &Need(resource, Gen_PostLoadData, name)})
         CMChunkResourceHeader::SetPostLoadDataCRC(Need(*owner, GenSub_ResourceHeader, name), crc);
 }
 
-// ---- Models ----
-
-struct ModelFile
+// Two resources can have the same name but for the end, and so the same file.
+void CheckOwner(const fs::path& path, const CMChunk& resource)
 {
-    Resource resource;
-    std::string name;
-    bool isChanged = false;
-    std::vector<std::string> notes;
-};
+    if (fs::exists(path) && HeaderOf(CMChunk::ReadFromFile(path)).GetCRC() != HeaderOf(resource).GetCRC())
+        throw std::runtime_error(path.u8string() + " is there already, but it is not " + HeaderOf(resource).GetName());
+}
+
+// ---- Models ----
 
 bool IsSame(const RZModelScene& a, const RZModelScene& b)
 {
@@ -192,10 +131,11 @@ bool IsSame(const RZModelScene& a, const RZModelScene& b)
 }
 
 // The mesh of the folder. As long as the .glb has the mesh that the chunks give, they stay as they are.
-void ReadMesh(ModelFile& model, const fs::path& path, const RZHierarchy& skeleton)
+void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, const RZHierarchy& skeleton,
+              RZModelFiles::Report& report)
 {
-    CMChunk& geometry = Need(model.resource.record, Geo_Geometry, model.name);
-    CMChunk& buffers = Need(*model.resource.buffers, Geo_GeomLOD, model.name);
+    CMChunk& geometry = Need(model, Geo_Geometry, name);
+    CMChunk& buffers = Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
     const std::vector<uint8_t> file = ReadAll(path.u8string());
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const std::vector<uint8_t> untouched = original.ToGlb(skeleton);
@@ -205,23 +145,23 @@ void ReadMesh(ModelFile& model, const fs::path& path, const RZHierarchy& skeleto
     // Another version of this library can describe the same mesh in other words.
     if (IsSame(scene, RZModelScene::FromGlb(untouched, path.u8string(), skeleton, original)))
         return;
-    model.notes = scene.notes;
-    for (std::string& lost : scene.ToModel(geometry, buffers))
-        model.notes.push_back(std::move(lost));
+    for (const auto& notes : {scene.notes, scene.ToModel(geometry, buffers)})
+        for (const std::string& note : notes)
+            report.notes.push_back(name + ": " + note);
     const std::vector<uint8_t> bytes = Bytes(buffers);
-    SetChecksum(model.resource, model.name, BUCRC().GenerateRaw(bytes.data(), bytes.size()));
-    model.isChanged = true;
+    SetChecksum(model, name, BUCRC().GenerateRaw(bytes.data(), bytes.size()));
+    report.changed.push_back(name);
 }
 
-void WriteModel(const Resource& resource, const RZHierarchy& skeleton, const fs::path& folder)
+void AddModel(Files& files, CMChunk model, const RZHierarchy& skeleton, const fs::path& folder)
 {
-    const CMChunkResourceHeader header = HeaderOf(resource);
-    CMChunk record = resource.record, buffers = resource.buffers.value();
-    CMChunk& geometry = Need(record, Geo_Geometry, header.GetName());
+    const std::string name = HeaderOf(model).GetName();
+    CMChunk& geometry = Need(model, Geo_Geometry, name);
     const RZModelScene scene =
-        RZModelScene::FromModel(geometry, Need(buffers, Geo_GeomLOD, header.GetName()));
-
-    fs::create_directories(folder);
+        RZModelScene::FromModel(geometry, Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name));
+    CheckOwner(folder / kModel, model);
+    const size_t first = files.size();
+    files.emplace_back(folder / kModel, std::vector<uint8_t>());
     FileNames names{"model", "mesh"};
     size_t index = 0;
     for (CMChunk& child : geometry.children)
@@ -230,33 +170,33 @@ void WriteModel(const Resource& resource, const RZHierarchy& skeleton, const fs:
             continue;
         // In the place of a surface stands the name of its file.
         const std::string file = names.Take(scene.materials.at(index++)) + ".chunk";
-        WriteChunks(folder / fs::u8path(file), {&child});
+        files.emplace_back(folder / fs::u8path(file), Bytes(child));
         child = CMChunk::Leaf(Geo_Material, child.version, {file.begin(), file.end()});
     }
-    WriteChunks(folder / kModel, {&record});
-    WriteChunks(folder / kMesh, {&buffers});
-    const std::vector<uint8_t> glb = scene.ToGlb(skeleton);
-    WriteAll((folder / fs::u8path(folder.filename().u8string() + ".glb")).u8string(), glb.data(), glb.size());
+    files.emplace_back(folder / kMesh, Bytes(model.last()));
+    model.children.pop_back();
+    files[first].second = Bytes(model);
+    files.emplace_back(folder / fs::u8path(folder.filename().u8string() + ".glb"), scene.ToGlb(skeleton));
 }
 
-ModelFile ReadModel(const RZHierarchy& skeleton, const fs::path& folder)
+CMChunk ReadModel(const RZHierarchy& skeleton, const fs::path& folder, RZModelFiles::Report& report)
 {
-    ModelFile model;
-    model.resource.record = std::move(ReadChunks(folder / kModel, 1).front());
-    model.resource.buffers = std::move(ReadChunks(folder / kMesh, 1).front());
-    model.name = HeaderOf(model.resource).GetName();
-    for (CMChunk& child : Need(model.resource.record, Geo_Geometry, model.name).children)
+    CMChunk model = CMChunk::ReadFromFile(folder / kModel);
+    const std::string name = HeaderOf(model).GetName();
+    for (CMChunk& child : Need(model, Geo_Geometry, name).children)
     {
         if (child.GetMaskedID() != Geo_Material)
             continue;
         const std::string file(child.data.begin(), child.data.end());
         if (file != FileName(file.substr(0, file.rfind('.'))) + ".chunk")
-            throw std::runtime_error(model.name + " names a surface that can't be a file: " + file);
-        child = std::move(ReadChunks(folder / fs::u8path(file), 1).front());
+            throw std::runtime_error(name + " names a surface that can't be a file: " + file);
+        child = CMChunk::ReadFromFile(folder / fs::u8path(file));
         if (child.GetMaskedID() != Geo_Material)
             throw std::runtime_error((folder / fs::u8path(file)).u8string() + " is no surface");
     }
-    ReadMesh(model, folder / fs::u8path(folder.filename().u8string() + ".glb"), skeleton);
+    model.insert(CMChunk::ReadFromFile(folder / kMesh));
+    ReadMesh(model, name, folder / fs::u8path(folder.filename().u8string() + ".glb"), skeleton, report);
+    report.models.push_back(name);
     return model;
 }
 
@@ -269,13 +209,11 @@ struct Picture
     bool isWhole = false;    // else the pixels are only in the .dds
 };
 
-Picture OpenPicture(Resource& resource)
+Picture OpenPicture(CMChunk& resource)
 {
     Picture picture;
     picture.texture.name = HeaderOf(resource).GetName();
-    if (!resource.buffers)
-        throw std::runtime_error(picture.texture.name + " has no picture");
-    picture.data = &Need(*resource.buffers, Texture_Data, picture.texture.name);
+    picture.data = &Need(Need(resource, Gen_PostLoadData, picture.texture.name), Texture_Data, picture.texture.name);
     if (picture.data->version != RZTexture::kTextureDataVersion || picture.data->isLittleEndian)
         throw std::runtime_error(picture.texture.name + " is no texture of Edge of Time for the Xbox 360");
     picture.texture.desc = RZTexture::Descriptor::Parse(*picture.data);
@@ -288,7 +226,7 @@ Picture OpenPicture(Resource& resource)
 }
 
 // Puts a .dds into the texture. It can have another size, but the format of the game stays, as the shaders need it.
-void SetPicture(Resource& resource, const std::vector<uint8_t>& file, const std::string& path,
+void SetPicture(CMChunk& resource, const std::vector<uint8_t>& file, const std::string& path,
                 std::vector<std::string>& notes)
 {
     Picture picture = OpenPicture(resource);
@@ -330,48 +268,34 @@ void SetPicture(Resource& resource, const std::vector<uint8_t>& file, const std:
     SetChecksum(resource, texture.name, crc);
 }
 
-bool IsSame(const Resource& a, const Resource& b)
+void AddTexture(Files& files, const CMChunk& resource, const fs::path& folder, const std::string& name)
 {
-    return Bytes(a.record) == Bytes(b.record) && a.buffers.has_value() == b.buffers.has_value() &&
-           (!a.buffers || Bytes(*a.buffers) == Bytes(*b.buffers));
-}
-
-void WriteTexture(const Resource& resource, const fs::path& folder, const std::string& name)
-{
-    Resource copy = resource;
+    CMChunk copy = resource;
     const Picture picture = OpenPicture(copy);
     const std::vector<uint8_t> dds = picture.texture.ToDds();
-    WriteAll((folder / fs::u8path(name + ".dds")).u8string(), dds.data(), dds.size());
     // Without the pixels, if the .dds gives them back exactly.
     picture.data->data.resize(picture.texture.desc.Size());
-    Resource again = copy;
+    CMChunk again = copy;
     std::vector<std::string> notes;
     SetPicture(again, dds, name, notes);
-    const Resource& kept = IsSame(again, resource) ? copy : resource;
-    WriteChunks(folder / fs::u8path(name + ".chunk"), {&kept.record, &*kept.buffers});
+    const fs::path path = folder / fs::u8path(name + ".chunk");
+    CheckOwner(path, resource);
+    files.emplace_back(path, Bytes(Bytes(again) == Bytes(resource) ? copy : resource));
+    files.emplace_back(folder / fs::u8path(name + ".dds"), dds);
 }
 
-struct TextureFile
+CMChunk ReadTexture(const fs::path& path, RZModelFiles::Report& report)
 {
-    Resource resource;
-    std::string name;
-    bool isChanged = false;
-};
-
-TextureFile ReadTexture(const fs::path& path, std::vector<std::string>& notes)
-{
-    std::vector<CMChunk> chunks = ReadChunks(path, 2);
-    TextureFile texture{{std::move(chunks[0]), std::move(chunks[1])}, "", false};
-    texture.name = HeaderOf(texture.resource).GetName();
-    fs::path file = path;
-    file.replace_extension(".dds");
+    CMChunk texture = CMChunk::ReadFromFile(path);
+    const CMChunkResourceHeader header = HeaderOf(texture);
+    const fs::path file = fs::path(path).replace_extension(".dds");
     const std::vector<uint8_t> dds = ReadAll(file.u8string());
-    const Picture picture = OpenPicture(texture.resource);
-    if (picture.isWhole && dds == picture.texture.ToDds())
-        return texture;
-    const uint32_t crc = HeaderOf(texture.resource).GetPostLoadDataCRC();
-    SetPicture(texture.resource, dds, file.u8string(), notes);
-    texture.isChanged = HeaderOf(texture.resource).GetPostLoadDataCRC() != crc;
+    const Picture picture = OpenPicture(texture);
+    if (!picture.isWhole || dds != picture.texture.ToDds())
+        SetPicture(texture, dds, file.u8string(), report.notes);
+    if (HeaderOf(texture).GetPostLoadDataCRC() != header.GetPostLoadDataCRC())
+        report.changed.push_back(header.GetName());
+    report.textures.push_back(header.GetName());
     return texture;
 }
 
@@ -402,36 +326,13 @@ auto WithPath(const fs::path& path, Read&& read)
     }
 }
 
-struct Contents
+void Add(std::vector<CMChunk>& resources, CMChunk resource)
 {
-    std::vector<ModelFile> models;
-    std::vector<TextureFile> textures;
-};
-
-Contents ReadFolder(const fs::path& folder, std::vector<std::string>& notes)
-{
-    const fs::path bones = folder / kSkeleton;
-    const RZHierarchy skeleton =
-        WithPath(bones, [&] { return RZHierarchy::Load(ReadChunks(bones, 1).front(), false); });
-    Contents contents;
-    for (const fs::path& path : Sorted(folder))
-    {
-        if (!fs::exists(path / kModel))
-            continue;
-        contents.models.push_back(WithPath(path, [&] { return ReadModel(skeleton, path); }));
-        for (const std::string& note : contents.models.back().notes)
-            notes.push_back(contents.models.back().name + ": " + note);
-    }
-    for (const fs::path& path : Sorted(folder / kTextures))
-    {
-        if (path.extension() == ".chunk")
-            contents.textures.push_back(WithPath(path, [&] { return ReadTexture(path, notes); }));
-        else if (path.extension() == ".dds" && !fs::exists(fs::path(path).replace_extension(".chunk")))
-            notes.push_back(path.u8string() + " is left out, as it has no .chunk beside it.");
-    }
-    if (contents.models.empty())
-        throw std::runtime_error(folder.u8string() + " has no models");
-    return contents;
+    const uint32_t crc = HeaderOf(resource).GetCRC();
+    for (const CMChunk& other : resources)
+        if (HeaderOf(other).GetCRC() == crc)
+            throw std::runtime_error(HeaderOf(resource).GetName() + " is there twice");
+    resources.push_back(std::move(resource));
 }
 
 // What the surfaces of a model ask for.
@@ -453,47 +354,38 @@ std::set<uint32_t> TexturesOf(const CMChunk& record)
     return crcs;
 }
 
-void RipInto(const PKPackage& source, uint32_t skeletonCRC, const std::vector<uint32_t>& crcs, const fs::path& folder,
-             RZModelFiles::Report& report)
-{
-    const CMChunk* skeletonRecord = Find(source, kCMResourceType_Hierarchy, skeletonCRC);
-    if (!skeletonRecord)
-        throw std::runtime_error("the package does not have this skeleton");
-    const Resource bones = Take(source, *skeletonRecord);
-    WriteChunks(folder / kSkeleton, {&bones.record});
-    const RZHierarchy skeleton = RZHierarchy::Load(bones.record, false);
+} // namespace
 
-    std::map<std::string, Resource> originals;
+RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, const std::string& skeleton,
+                                       const std::vector<std::string>& models, const fs::path& folder)
+{
+    if (source.isLittleEndian)
+        throw std::runtime_error("only models of the Xbox 360 can be ripped");
+    const CMChunk rig = PKChunkBuilders::Take(source, kCMResourceType_Hierarchy, skeleton);
+    const RZHierarchy bones = RZHierarchy::Load(rig, false);
+    std::vector<CMChunk> found;
+    for (const std::string& name : models)
+        Add(found, PKChunkBuilders::Take(source, kCMResourceType_Geometry, name));
+
+    CheckOwner(folder / kSkeleton, rig);
+    Files files{{folder / kSkeleton, Bytes(rig)}};
+    Report report;
     std::set<uint32_t> wanted;
-    FileNames folders{kTextures};
-    for (const uint32_t crc : std::set<uint32_t>(crcs.begin(), crcs.end()))
+    FileNames folders{kTextures}, pictures;
+    for (const CMChunk& model : found)
     {
-        const CMChunk* record = Find(source, kCMResourceType_Geometry, crc);
-        if (!record)
-            throw std::runtime_error("the package does not have one of the models");
-        Resource resource = Take(source, *record);
-        const std::string name = HeaderOf(resource).GetName();
-        if (!resource.buffers)
-            throw std::runtime_error(name + " has no mesh");
-        try
-        {
-            // [Hi] stands behind the name of each model for this console.
-            WriteModel(resource, skeleton, folder / fs::u8path(folders.Take(name.substr(0, name.find('[')))));
-        }
-        catch (const std::exception& error)
-        {
-            throw std::runtime_error(name + ": " + error.what());
-        }
-        const std::set<uint32_t> textures = TexturesOf(*record);
+        // [Hi] stands behind the name of each model for this console.
+        const std::string name = HeaderOf(model).GetName();
+        const fs::path path = folder / fs::u8path(folders.Take(name.substr(0, name.find('['))));
+        WithPath(path, [&] { AddModel(files, model, bones, path); });
+        const std::set<uint32_t> textures = TexturesOf(model);
         wanted.insert(textures.begin(), textures.end());
         report.models.push_back(name);
-        originals.emplace("model " + name, std::move(resource));
     }
-    fs::create_directories(folder / kTextures);
-    FileNames files;
     for (const uint32_t crc : wanted)
     {
-        const CMChunk* record = Find(source, kCMResourceType_Texture, crc);
+        const CMChunk* record = PKChunkBuilders::FindResource(source, [&](const CMChunkResourceHeader& header)
+        { return header.GetRawResourceType() == kCMResourceType_Texture && header.GetCRC() == crc; });
         if (!record)
         {
             char text[16];
@@ -501,106 +393,59 @@ void RipInto(const PKPackage& source, uint32_t skeletonCRC, const std::vector<ui
             report.missing.push_back(text);
             continue;
         }
-        Resource resource = Take(source, *record);
-        const std::string name = HeaderOf(resource).GetName();
-        WriteTexture(resource, folder / kTextures, files.Take(name.substr(0, name.find('['))));
+        const std::string name = HeaderOf(*record).GetName();
+        AddTexture(files, PKChunkBuilders::Take(source, *record), folder / kTextures,
+                   pictures.Take(name.substr(0, name.find('['))));
         report.textures.push_back(name);
-        originals.emplace("texture " + name, std::move(resource));
     }
-
-    // Everything has to come back as it was.
-    const Contents contents = ReadFolder(folder, report.notes);
-    size_t same = 0;
-    const auto check = [&](const std::string& name, const Resource& resource)
-    {
-        const auto original = originals.find(name);
-        if (original == originals.end() || !IsSame(resource, original->second))
-            throw std::runtime_error("the files do not give the same " + name);
-        ++same;
-    };
-    for (const ModelFile& model : contents.models)
-        check("model " + model.name, model.resource);
-    for (const TextureFile& texture : contents.textures)
-        check("texture " + texture.name, texture.resource);
-    if (same != originals.size())
-        throw std::runtime_error("the files do not give everything back");
-}
-} // namespace
-
-uint32_t RZModelFiles::Find(const PKPackage& source, uint32_t type, const std::string& name)
-{
-    uint32_t crc = 0;
-    source.ForEachChunk(
-        [&](const CMChunk& chunk)
-        {
-            if (chunk.GetMaskedID() != GenSub_ResourceHeader)
-                return;
-            const CMChunkResourceHeader header(chunk);
-            if (header.GetRawResourceType() == type && (header.GetName() == name || header.GetName() == name + "[Hi]"))
-                crc = header.GetCRC();
-        });
-    if (!crc)
-    {
-        const char* kind = type == kCMResourceType_Geometry ? "model " : type == kCMResourceType_Hierarchy ? "skeleton " : "";
-        throw std::runtime_error(std::string("the package has no ") + kind + name);
-    }
-    return crc;
-}
-
-RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, uint32_t skeleton, const std::vector<uint32_t>& models,
-                                       const fs::path& folder)
-{
-    if (source.isLittleEndian)
-        throw std::runtime_error("only models of the Xbox 360 can be ripped");
-    if (fs::exists(folder) && !fs::is_empty(folder))
-        throw std::runtime_error(folder.u8string() + " is not empty. Nothing in it is written over");
-    std::vector<fs::path> made; // the lowest first
-    for (fs::path at = fs::absolute(folder); at.has_relative_path() && !fs::exists(at); at = at.parent_path())
-        made.push_back(at);
-    fs::create_directories(folder);
-    Report report;
-    try
-    {
-        RipInto(source, skeleton, models, folder, report);
-    }
-    catch (...)
-    {
-        // It was empty, so all in it is from here.
-        std::error_code ignored;
-        for (const auto& entry : fs::directory_iterator(folder, ignored))
-            fs::remove_all(entry.path(), ignored);
-        for (const fs::path& path : made)
-            fs::remove(path, ignored);
-        throw;
-    }
+    // Only now, so that a mistake leaves nothing behind.
+    for (const auto& [path, bytes] : files)
+        WriteNew(path, bytes);
     return report;
+}
+
+std::vector<CMChunk> RZModelFiles::LoadTextures(const fs::path& folder, Report* report)
+{
+    Report local;
+    Report& out = report ? *report : local;
+    std::vector<CMChunk> textures;
+    for (const fs::path& path : Sorted(folder / kTextures))
+    {
+        if (path.extension() == ".chunk")
+            Add(textures, WithPath(path, [&] { return ReadTexture(path, out); }));
+        else if (path.extension() == ".dds" && !fs::exists(fs::path(path).replace_extension(".chunk")))
+            out.notes.push_back(path.u8string() + " is left out, as it has no .chunk beside it.");
+    }
+    return textures;
+}
+
+std::vector<CMChunk> RZModelFiles::LoadModels(const fs::path& folder, Report* report)
+{
+    Report local;
+    Report& out = report ? *report : local;
+    const fs::path bones = folder / kSkeleton;
+    const RZHierarchy skeleton =
+        WithPath(bones, [&] { return RZHierarchy::Load(CMChunk::ReadFromFile(bones), false); });
+    std::vector<CMChunk> models;
+    for (const fs::path& path : Sorted(folder))
+        if (fs::exists(path / kModel))
+            Add(models, WithPath(path, [&] { return ReadModel(skeleton, path, out); }));
+    if (models.empty())
+        throw std::runtime_error(folder.u8string() + " has no models");
+    return models;
 }
 
 PKPackage RZModelFiles::Build(const fs::path& folder, uint32_t packageId, const std::string& name, Report* report)
 {
-    Report local;
-    Report& out = report ? *report : local;
-    Contents contents = ReadFolder(folder, out.notes);
-    Library textures{Gen_TextureLibrary, 2, {}}, models{Gen_GeometryLibrary, 3, {}};
-    std::set<uint32_t> known;
-    const auto add = [&](Library& library, Resource& resource, const std::string& resourceName, bool isChanged)
-    {
-        if (!known.insert(HeaderOf(resource).GetCRC() ^ library.id).second)
-            throw std::runtime_error(resourceName + " is there twice");
-        if (isChanged)
-            out.changed.push_back(resourceName);
-        library.resources.push_back(std::move(resource));
-    };
-    for (TextureFile& texture : contents.textures)
-    {
-        out.textures.push_back(texture.name);
-        add(textures, texture.resource, texture.name, texture.isChanged);
-    }
-    for (ModelFile& model : contents.models)
-    {
-        out.models.push_back(model.name);
-        add(models, model.resource, model.name, model.isChanged);
-    }
-    // A material looks for its textures when it is loaded, so they come first.
-    return BuildPackage(packageId, name, {std::move(textures), std::move(models)});
+    PKPackage package;
+    package.insert(PKChunkBuilders::PackageRoot(packageId, name));
+    // A surface looks for its textures when it is loaded, so they come first.
+    package.last().insert(PKChunkBuilders::EmptyLibrary(Gen_TextureLibrary, 2));
+    for (CMChunk& texture : LoadTextures(folder, report))
+        package.last().last().insert(std::move(texture));
+    package.last().insert(PKChunkBuilders::EmptyLibrary(Gen_GeometryLibrary, 3));
+    for (CMChunk& model : LoadModels(folder, report))
+        package.last().last().insert(std::move(model));
+    PKChunkBuilders::Link(package);
+    return package;
 }

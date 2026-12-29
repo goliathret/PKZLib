@@ -580,6 +580,13 @@ std::vector<uint8_t> PictureOf(uint32_t size, uint8_t shade, uint32_t levels)
     return RZTexture::FromImage("Skin", image, BUDds::kDXT1, levels).ToDds();
 }
 
+std::vector<uint8_t> Written(const CMChunk& chunk)
+{
+    std::vector<uint8_t> bytes;
+    chunk.Write(bytes, false);
+    return bytes;
+}
+
 std::vector<uint8_t> BytesOf(const PKPackage& package) { return package.Serialize(); }
 
 PKPackage Reopen(const PKPackage& package)
@@ -631,9 +638,8 @@ void Folders()
     Library textures{Gen_TextureLibrary, 2, {picture}}, bones{Gen_HierarchyLibrary, 3, {Bones(skeleton)}};
     Library models{Gen_GeometryLibrary, 3, {MakeResource(kModelType, "Hero[Hi]", model.geometry, model.buffers)}};
     const PKPackage game = Reopen(BuildPackage(5, "Game", {textures, models, bones}));
-    const uint32_t hero = BUCRC().Generate("Hero[Hi]"), rig = BUCRC().Generate("Rig");
 
-    const RZModelFiles::Report report = RZModelFiles::Rip(game, rig, {hero}, folder);
+    const RZModelFiles::Report report = RZModelFiles::Rip(game, "Rig", {"Hero"}, folder);
     Check(report.models.size() == 1 && report.textures.size() == 1 && report.missing.empty(), "something is left out");
     for (const char* file : {"skeleton.chunk", "Hero/Hero.glb", "Hero/model.chunk", "Hero/mesh.chunk",
                              "Hero/Body.chunk", "Hero/Lens_Glass.chunk", "textures/Skin.dds", "textures/Skin.chunk"})
@@ -646,8 +652,14 @@ void Folders()
     Check(built.changed.empty(), "an unchanged folder counts as changed");
     Check(Corners(SceneOf(same)) == Corners(SceneOf(game)), "an unchanged folder gives another mesh");
     Check(TextureOf(same).gpuData == TextureOf(game).gpuData, "an unchanged folder gives another texture");
-    Check(!ErrorOf([&] { RZModelFiles::Rip(game, rig, {hero}, folder); }).empty(), "files are written over");
-    Check(fs::exists(folder / "Hero/Hero.glb"), "the files of before are gone");
+    Check(PKChunkBuilders::Take(same, kModelType, "Hero").children.size() ==
+                  PKChunkBuilders::Take(game, kModelType, "Hero[Hi]").children.size() &&
+              Written(PKChunkBuilders::Take(same, kModelType, "Hero")) ==
+                  Written(PKChunkBuilders::Take(game, kModelType, "Hero")),
+          "an unchanged model is another chunk");
+    Check(Written(PKChunkBuilders::Take(same, kCMResourceType_Texture, "Skin")) ==
+              Written(PKChunkBuilders::Take(game, kCMResourceType_Texture, "Skin")),
+          "an unchanged texture is another chunk");
 
     // The same mesh with another description, as another version of the library could write it
     const auto write = [&](const std::vector<uint8_t>& file)
@@ -674,6 +686,14 @@ void Folders()
     };
     Check(checksum(edited) != checksum(game) && checksum(same) == checksum(game), "a changed mesh needs another checksum");
 
+    // What somebody changed stays, and what is gone comes back
+    fs::remove(folder / "Hero/Body.chunk");
+    RZModelFiles::Rip(game, "Rig", {"Hero"}, folder);
+    Check(pkzlib::gltf::ReadAll((folder / "Hero/Hero.glb").u8string()) == glb, "a changed file is written over");
+    Check(fs::exists(folder / "Hero/Body.chunk"), "a file that is gone does not come back");
+    for (const auto& entry : fs::recursive_directory_iterator(folder))
+        Check(entry.path().extension() != ".part", "a file is there by halves");
+
     // Another picture, then one of another size
     for (const uint32_t size : {64u, 128u})
     {
@@ -688,7 +708,7 @@ void Folders()
                   RZTexture::PostLoadCRC(texture.BuildTextureData().data, false), "the texture has a wrong checksum");
     }
 
-    // What is not in the package is said, and failures say which file it is and leave nothing behind
+    // What is not in the package is said, and failures say which file it is
     const auto messageFor = [&](const std::string& text)
     {
         pkzlib::gltf::WriteAll((folder / "Hero/Hero.glb").u8string(), text.data(), text.size());
@@ -703,9 +723,18 @@ void Folders()
     fs::remove(folder / "Hero/Body.chunk");
     Check(ErrorOf([&] { RZModelFiles::Build(folder, 7, "Broken"); }).find("Body.chunk") != std::string::npos,
           "a missing surface needs a clear message");
-    for (const char* place : {"none", "none/in/it", "none/"})
-        Check(!ErrorOf([&] { RZModelFiles::Rip(game, rig, {1234}, root / place); }).empty() && !fs::exists(root / "none"),
-              "a failed rip leaves files behind");
+    const auto wrong = [&](const char* skeleton, const char* model)
+    { return ErrorOf([&] { RZModelFiles::Rip(game, skeleton, {"Hero", model}, root / "none"); }); };
+    Check(wrong("Rig", "Nobody").find("Nobody") != std::string::npos, "a wrong model needs its name in the message");
+    Check(wrong("Nothing", "Hero").find("Nothing") != std::string::npos, "a wrong skeleton needs its name");
+    Check(wrong("Rig", "0x1234").find("0x1234") != std::string::npos, "a wrong CRC needs its number");
+    Check(wrong("Rig", "Hero[Hi]").find("twice") != std::string::npos, "a model is there twice");
+    Check(!fs::exists(root / "none"), "a failed rip leaves files behind");
+    // Another resource with the same file
+    const PKPackage other = Reopen(BuildPackage(5, "Other", {textures, bones,
+        {Gen_GeometryLibrary, 3, {MakeResource(kModelType, "Hero[Lo]", model.geometry, model.buffers)}}}));
+    Check(ErrorOf([&] { RZModelFiles::Rip(other, "Rig", {"Hero[Lo]"}, folder); }).find("Hero[Lo]") != std::string::npos,
+          "the file of another model is taken for this one");
     fs::remove_all(root);
 }
 } // namespace
