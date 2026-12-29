@@ -577,7 +577,10 @@
     X(Moodbox_Irradiance, 0x00001524) \
     X(Moodbox_HeatHaze, 0x00001525) \
     X(GeoSub_RLESkinningData, 0x00001770) \
-    X(GeoSub_LODVtxData, 0x00001771)
+    X(GeoSub_LODVtxData, 0x00001771) \
+    X(Mod_Pack, 0x004D4F44) \
+    X(Mod_Index, 0x004D4F49) \
+    X(Mod_File, 0x004D4F46)
 
 enum CMChunkTypes : uint32_t
 {

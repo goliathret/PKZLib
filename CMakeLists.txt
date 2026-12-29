@@ -170,6 +170,10 @@ if(PKZLIB_BUILD_TESTS)
     target_link_libraries(pkzlib_model_picture_test PRIVATE pkzlib)
     add_test(NAME pkzlib_model_picture COMMAND pkzlib_model_picture_test)
 
+    add_executable(pkzlib_mod_pack_test tests/mod_pack_test.cpp)
+    target_link_libraries(pkzlib_mod_pack_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_mod_pack COMMAND pkzlib_mod_pack_test)
+
     add_executable(pkzlib_pc_texture_test tests/pc_texture_test.cpp)
     target_link_libraries(pkzlib_pc_texture_test PRIVATE pkzlib)
     add_test(NAME pkzlib_pc_texture COMMAND pkzlib_pc_texture_test)
