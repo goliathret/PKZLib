@@ -54,6 +54,13 @@ ANValue Rotate(const ANValue& q, const ANValue& v)
     return {turned[0], turned[1], turned[2], v[3]};
 }
 
+ANValue TurnAround(const ANValue& axis, float degrees)
+{
+    const float half = degrees * 3.14159265f / 360.f;
+    const float sine = std::sin(half) / std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    return {axis[0] * sine, axis[1] * sine, axis[2] * sine, std::cos(half)};
+}
+
 uint32_t ToSteps(float time, float interval)
 {
     return static_cast<uint32_t>(std::lround(std::max(time, 0.f) / interval));
@@ -812,12 +819,32 @@ void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const A
     if (track->scale.empty())
         track->scale.push_back({0, duration, rest.scale, rest.scale, false});
     TurnBone(boneCRC, axis, fromDegrees, toDegrees);
+
+    // The spheres around the body turn with it.
+    const uint32_t index = uint32_t(bone - skeleton.bones.begin());
+    uint32_t at = skeleton.centerBone;
+    while (at < skeleton.bones.size() && at != index)
+        at = skeleton.bones[at].parent;
+    if (at != index)
+        return;
+    ANValue around = axis;
+    for (at = bone->parent; at < skeleton.bones.size(); at = skeleton.bones[at].parent)
+        around = Rotate(skeleton.bones[at].bind.rotation, around);
+    const auto turn = [&](ANValue& sphere, float time)
+    {
+        const float part = duration > 0 ? std::clamp(time / duration, 0.f, 1.f) : 1.f;
+        sphere = Rotate(TurnAround(around, fromDegrees + (toDegrees - fromDegrees) * part), sphere);
+    };
+    for (Bounds& sphere : bounds)
+    {
+        turn(sphere.from, sphere.start);
+        turn(sphere.to, sphere.end);
+    }
 }
 
 void RZAnimEdit::TurnBone(uint32_t boneCRC, const ANValue& axis, float fromDegrees, float toDegrees)
 {
-    const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-    if (!(length > 0))
+    if (!(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] > 0))
         throw std::runtime_error("The axis to turn around has no direction.");
     const auto track = std::find_if(clip.tracks.begin(), clip.tracks.end(),
                                     [&](const RZHAnim::Track& own) { return own.boneCRC == boneCRC; });
@@ -832,9 +859,7 @@ void RZAnimEdit::TurnBone(uint32_t boneCRC, const ANValue& axis, float fromDegre
     const auto turn = [&](float time)
     {
         const float part = duration > 0 ? std::clamp(time / duration, 0.f, 1.f) : 1.f;
-        const float half = (fromDegrees + (toDegrees - fromDegrees) * part) * 3.14159265f / 360.f;
-        const float sine = std::sin(half) / length;
-        return ANValue{axis[0] * sine, axis[1] * sine, axis[2] * sine, std::cos(half)};
+        return TurnAround(axis, fromDegrees + (toDegrees - fromDegrees) * part);
     };
     for (Segment& key : track->rotation)
     {

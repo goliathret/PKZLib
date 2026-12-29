@@ -346,6 +346,22 @@ void TurnAdditive(bool little)
             Check(Near(track.translation[0].from[1], 0) && Near(track.rotation[0].from[1], std::sqrt(.5f)),
                   "A turn in an additive clip brought the rest pose with it");
 }
+void TurnBounds()
+{
+    auto clip = Clip(false, 99, 1);
+    auto rig = Rig();
+    rig.centerBone = 1;
+    const RZAnimEdit::Bounds sphere{0, 1, {1, 2, 3, .5f}, {1, 2, 3, .5f}};
+    clip.bounds = {sphere};
+    clip.TurnBone(rig, kHand, {0, 1, 0, 0}, 180, 180);
+    Check(clip.bounds[0].from == sphere.from, "A hand turned the sphere around the body");
+    clip.TurnBone(rig, kRoot, {0, 1, 0, 0}, 0, 180);
+    const ANValue& from = clip.bounds[0].from;
+    const ANValue& to = clip.bounds[0].to;
+    Check(Near(from[0], 1) && Near(from[2], 3), "The sphere turned before the body");
+    Check(Near(to[0], -1) && Near(to[1], 2) && Near(to[2], -3) && Near(to[3], .5f),
+          "The sphere did not turn with the body");
+}
 void Samples(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -412,6 +428,7 @@ int main()
             Samples(little);
             Unknown(little);
         }
+        TurnBounds();
         std::puts("Animation edit tests passed");
         return 0;
     }

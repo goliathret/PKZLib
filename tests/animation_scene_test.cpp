@@ -200,6 +200,25 @@ void RoundTrip(const Folder& folder, bool little)
           "The bounds have changed");
 }
 
+// A bone beside the body does not make the sphere around it larger.
+void FarHelper(const Folder& folder)
+{
+    const std::string path = folder.File("clip.glb");
+    RZAnimScene scene = Scene(false);
+    scene.skeleton.centerBone = kArm;
+    RZHierarchy::Bone helper = scene.skeleton.bones[kArm];
+    helper.name = "Helper";
+    helper.crc = CRC("Helper");
+    helper.bind.translation = {0, 9, 0, 0};
+    helper.localBind = helper.bind.Matrix();
+    scene.skeleton.bones.push_back(helper);
+    scene.clip.SetSamples(helper.crc, std::vector<CMTransforms>(31, helper.bind), true, false, false);
+    scene.clip.bounds[0].from[3] = scene.clip.bounds[0].to[3] = .1f;
+    scene.Save(path);
+    const float radius = RZAnimScene::Load(path).clip.bounds[0].from[3];
+    Check(Near(radius, .5f), "The sphere is of another size than the body: " + std::to_string(radius));
+}
+
 void EditedDescription(const Folder& folder)
 {
     const std::string path = folder.File("clip.glb"), text = folder.File("clip.anim.json");
@@ -439,6 +458,7 @@ int main()
         const Folder folder;
         RoundTrip(folder, false);
         RoundTrip(folder, true);
+        FarHelper(folder);
         EditedDescription(folder);
         for (const bool hasOwnFile : {false, true})
             for (const bool isTurned : {false, true})

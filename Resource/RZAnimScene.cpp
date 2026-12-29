@@ -1069,6 +1069,13 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         }
         return std::nullopt;
     };
+    // The body hangs on the center bone. What is beside it are helpers, which can be far away.
+    const auto isBody = [&](uint32_t bone)
+    {
+        while (bone < count && bone != skeleton.centerBone)
+            bone = skeleton.bones[bone].parent;
+        return bone < count;
+    };
     float room = 0;
     ANValue middle = clip.bounds.empty() ? ANValue{} : clip.bounds.front().from;
     for (uint32_t step = 0; step <= steps; ++step)
@@ -1128,7 +1135,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
                 const float away = world[bone].m[3][r] - center.m[3][r] - middle[r];
                 distance += away * away;
             }
-            if (skeleton.bones[bone].crc != clip.moveBone)
+            if (skeleton.bones[bone].crc != clip.moveBone && isBody(bone))
                 room = std::max(room, std::sqrt(distance));
             samples[i].push_back(clip.clip.IsAdditive() ? Subtract(pose[bone], skeleton.bones[bone].bind) : pose[bone]);
         }
