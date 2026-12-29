@@ -61,6 +61,7 @@ add_library(pkzlib_animation STATIC
     Resource/RZAnimEdit.cpp
     Resource/RZModelCopy.cpp
     Resource/RZAnimScene.cpp
+    Resource/RZModelFiles.cpp
     Resource/RZModelScene.cpp
     Resource/detail/GltfFile.cpp
     Resource/detail/GltfSkeleton.cpp
@@ -81,7 +82,6 @@ add_library(pkzlib_resources STATIC
     Resource/RZModelPicture.cpp
     Resource/RZParamGraph.cpp
     Resource/ResourceLookup.cpp
-    Resource/RZModelFiles.cpp
     Resource/TextureUsage.cpp)
 target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pkzlib_resources PUBLIC cxx_std_17)
@@ -110,6 +110,10 @@ if(PKZLIB_BUILD_TOOLS)
     target_link_libraries(pkzmodel PRIVATE pkzlib)
     add_executable(pkzrip tools/pkzrip.cpp)
     target_link_libraries(pkzrip PRIVATE pkzlib)
+    if(MINGW)
+        target_link_options(pkzmodel PRIVATE -municode)
+        target_link_options(pkzrip PRIVATE -municode)
+    endif()
 endif()
 
 if(PKZLIB_BUILD_TESTS)
