@@ -10,6 +10,7 @@
 
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
+#define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -58,6 +59,8 @@ namespace BUPng
     {
         if (size > size_t(INT_MAX))
             throw std::runtime_error("BUPng: file too large");
+        if (size >= 12 && std::string(bytes, bytes + 4) == "RIFF" && std::string(bytes + 8, bytes + 12) == "WEBP")
+            throw std::runtime_error("BUPng: WebP is not supported, save the picture as PNG or JPEG first");
         int width = 0, height = 0, channels = 0;
         stbi_uc* pixels = stbi_load_from_memory(bytes, int(size), &width, &height, &channels, 4);
         if (!pixels)

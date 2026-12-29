@@ -121,6 +121,58 @@ namespace BUImage
                         image.rgba.data() + size_t(row) * image.width * 4, size_t(image.width) * 4);
     }
 
+    Image Transpose(const Image& image)
+    {
+        Image out = New(image.height, image.width);
+        for (uint32_t y = 0; y < image.height; ++y)
+            for (uint32_t x = 0; x < image.width; ++x)
+                std::memcpy(out.rgba.data() + (size_t(x) * out.width + y) * 4,
+                            image.rgba.data() + (size_t(y) * image.width + x) * 4, 4);
+        return out;
+    }
+
+    Image Blur(const Image& image, uint32_t radius)
+    {
+        if (!radius || image.rgba.empty())
+            return image;
+        constexpr int kPassesPerAxis = 3;
+        Image out = image;
+        const int64_t reach = radius, size = 2 * reach + 1;
+        for (int pass = 0; pass < 2 * kPassesPerAxis; ++pass)
+        {
+            Image next = New(out.width, out.height);
+            const int64_t last = int64_t(out.width) - 1;
+            for (uint32_t y = 0; y < out.height; ++y)
+            {
+                const uint8_t* row = out.rgba.data() + size_t(y) * out.width * 4;
+                uint8_t* target = next.rgba.data() + size_t(y) * out.width * 4;
+                for (int c = 0; c < 4; ++c)
+                {
+                    const auto at = [&](int64_t x) { return int64_t(row[std::clamp<int64_t>(x, 0, last) * 4 + c]); };
+                    int64_t sum = 0;
+                    for (int64_t x = -reach; x <= reach; ++x)
+                        sum += at(x);
+                    for (int64_t x = 0; x <= last; ++x)
+                    {
+                        target[x * 4 + c] = uint8_t((sum + size / 2) / size);
+                        sum += at(x + reach + 1) - at(x - reach);
+                    }
+                }
+            }
+            out = Transpose(next);
+        }
+        return out;
+    }
+
+    Image Darken(const Image& image, float factor)
+    {
+        Image out = image;
+        for (size_t i = 0; i < out.rgba.size(); ++i)
+            if (i % 4 != 3)
+                out.rgba[i] = uint8_t(std::clamp(std::lround(out.rgba[i] * factor), 0l, 255l));
+        return out;
+    }
+
     Image Fit(const Image& image, uint32_t width, uint32_t height)
     {
         const double scale = std::min(double(width) / image.width, double(height) / image.height);

@@ -37,6 +37,12 @@ namespace BUImage
     // Copies a picture with its alpha into another one. It has to fit.
     void Paste(Image& target, const Image& image, uint32_t x, uint32_t y);
 
+    Image Transpose(const Image& image);
+
+    Image Blur(const Image& image, uint32_t radius);
+
+    Image Darken(const Image& image, float factor);
+
     // Scales a picture without changing its shape and puts it in the middle of a clear one.
     Image Fit(const Image& image, uint32_t width, uint32_t height);
 }
