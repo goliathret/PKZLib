@@ -21,6 +21,7 @@
 #include "../Resource/ResourceHeader.h"
 #include "pkztool_dump.h"
 #include "pkztool_make.h"
+#include "pkztool_picture.h"
 #include "../Package/PKFieldSchema.h"
 
 namespace
@@ -571,6 +572,10 @@ namespace
                      "  texture <file> <name> <out.png|.bin>  export level 0 as PNG, or the raw descriptor + GPU bytes\n"
                      "  retexture <in> <out.pak|.pkz> <name> <in.png> [<name> <in.png>...]\n"
                      "                                        re-encode textures in place from PNGs of the same size\n"
+                     "  picture <in> <out.pak|.pkz> <model> <picture> --texture NAME [--fit fill|whole] [--focus 0..1]\n"
+                     "          [--view phone|board] [--material N]\n"
+                     "                                        put a PNG, JPEG, BMP or DDS on a model that shows none (TASM 360)\n"
+                     "  unused-textures <file> [<other>...]   textures that no package named here uses, for picture\n"
                      "  font <file> [name]                    dump the bitmap fonts' glyph tables\n"
                      "  font-atlas <file> <font> <out.png>    the font's atlas with every glyph box drawn\n"
                      "  hud <file> [name]                     dump the HUD window definitions\n"
@@ -622,6 +627,8 @@ int main(int argc, char** argv)
         if (cmd == "list" && rest >= 2) return List(argv[i + 1], argv[i]);
         if (cmd == "texture" && rest >= 3) return TextureExport(argv[i], argv[i + 1], argv[i + 2]);
         if (cmd == "retexture" && rest >= 4 && rest % 2 == 0) return Retexture(argv[i], argv[i + 1], rest - 2, argv + i + 2);
+        if (cmd == "picture" && rest >= 4) return pkztool::Picture(rest, argv + i, gLittleEndian);
+        if (cmd == "unused-textures" && rest >= 1) return pkztool::UnusedTextures(rest, argv + i, gLittleEndian);
         if (cmd == "font" && rest >= 1) return pkztool::Font(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
         if (cmd == "font-atlas" && rest >= 3) return pkztool::FontAtlas(argv[i], argv[i + 1], argv[i + 2], gLittleEndian);
         if (cmd == "hud" && rest >= 1) return pkztool::Hud(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
