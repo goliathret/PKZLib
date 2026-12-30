@@ -1,12 +1,11 @@
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "../Resource/RZModelFiles.h"
+#include "model_tool.h"
 
 namespace
 {
@@ -22,16 +21,6 @@ constexpr const char* kUsage =
     "      --id <number>      of the package, 0 to 4095\n"
     "\n"
     "Models and skeletons go by name or by CRC as 0x17CE8E22. pkzmodel lists the models of a package.\n";
-
-PKPackage Open(const std::string& path)
-{
-    std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
-    if (!file)
-        throw std::runtime_error("cannot open " + path);
-    PKPackage package;
-    package.ReadFromMemoryAutoEndian({std::istreambuf_iterator<char>(file), {}});
-    return package;
-}
 
 uint32_t Number(const std::string& word, uint32_t most, const std::string& what)
 {
@@ -57,18 +46,12 @@ struct Words
     {
         for (size_t i = 1; i < words.size(); ++i)
         {
-            const auto next = [&]() -> const std::string&
-            {
-                if (++i >= words.size())
-                    throw std::runtime_error("a word is missing after " + words[i - 1]);
-                return words[i];
-            };
             if (words[i] == "--skeleton")
-                skeleton = next();
+                skeleton = Next(words, i);
             else if (words[i] == "--name")
-                name = next();
+                name = Next(words, i);
             else if (words[i] == "--id")
-                id = Number(next(), 4095, "the number of a package goes from 0 to 4095, it");
+                id = Number(Next(words, i), 4095, "the number of a package goes from 0 to 4095, it");
             else if (words[i].rfind("--", 0) == 0)
                 throw std::runtime_error("unknown option " + words[i]);
             else
@@ -102,24 +85,17 @@ int Build(const Words& words)
 {
     if (words.plain.size() != 2)
         throw std::runtime_error("build needs a folder and the package to make");
-    const auto out = std::filesystem::u8path(words.plain[1]);
+    const std::string name = std::filesystem::u8path(words.plain[1]).stem().u8string();
     RZModelFiles::Report report;
     const PKPackage package = RZModelFiles::Build(std::filesystem::u8path(words.plain[0]), words.id,
-                                                  words.name.empty() ? out.stem().u8string() : words.name, &report);
-    std::vector<uint8_t> bytes = package.Serialize();
-    const size_t size = bytes.size();
-    if (out.extension() == ".pkz")
-        bytes = BUCompress::Compress(bytes, BUCompress::Options());
-    std::ofstream file(out, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!file.flush())
-        throw std::runtime_error("cannot write " + words.plain[1]);
+                                                  words.name.empty() ? name : words.name, &report);
+    const auto [size, fileSize] = WritePackage(words.plain[1], package);
     Print("note     ", report.notes);
     Print("changed  ", report.changed);
     std::printf("%s: %zu models and %zu textures, %s. %zu bytes, %zu in the file\n", words.plain[1].c_str(),
                 report.models.size(), report.textures.size(),
                 report.changed.empty() ? "meshes and pictures as in the game" : "the others as in the game", size,
-                bytes.size());
+                fileSize);
     return 0;
 }
 

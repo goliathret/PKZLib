@@ -1,13 +1,12 @@
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "../BaseUtils/BUCRC.h"
 #include "../Resource/RZModelCopy.h"
+#include "model_tool.h"
 
 namespace
 {
@@ -21,16 +20,6 @@ constexpr const char* kUsage =
     "      --no-skeleton      leaves out the skeleton of the model\n"
     "\n"
     "Models go by name or by CRC as 0x17CE8E22.\n";
-
-PKPackage Open(const std::string& path)
-{
-    std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
-    if (!file)
-        throw std::runtime_error("cannot open " + path);
-    PKPackage package;
-    package.ReadFromMemoryAutoEndian({std::istreambuf_iterator<char>(file), {}});
-    return package;
-}
 
 uint32_t FindModel(const PKPackage& package, const std::string& text)
 {
@@ -74,18 +63,12 @@ int Copy(const std::vector<std::string>& words)
     std::vector<PKPackage> parents;
     for (size_t i = 1; i < words.size(); ++i)
     {
-        const auto next = [&]() -> const std::string&
-        {
-            if (++i >= words.size())
-                throw std::runtime_error("a word is missing after " + words[i - 1]);
-            return words[i];
-        };
         if (words[i] == "--as")
-            options.name = next();
+            options.name = Next(words, i);
         else if (words[i] == "--parent")
-            parents.push_back(Open(next()));
+            parents.push_back(Open(Next(words, i)));
         else if (words[i] == "--id")
-            options.packageId = static_cast<uint32_t>(std::stoul(next()));
+            options.packageId = static_cast<uint32_t>(std::stoul(Next(words, i)));
         else if (words[i] == "--no-skeleton")
             options.withSkeleton = false;
         else
@@ -97,19 +80,11 @@ int Copy(const std::vector<std::string>& words)
         options.parents.push_back(&parent);
     const PKPackage source = Open(plain[0]);
     const auto result = RZModelCopy::Copy(source, FindModel(source, plain[1]), options);
-    std::vector<uint8_t> bytes = result.package.Serialize();
-    const size_t size = bytes.size();
-    const auto out = std::filesystem::u8path(plain[2]);
-    if (out.extension() == ".pkz")
-        bytes = BUCompress::Compress(bytes, BUCompress::Options());
-    std::ofstream file(out, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!file)
-        throw std::runtime_error("cannot write " + plain[2]);
+    const auto [size, fileSize] = WritePackage(plain[2], result.package);
     Print("copied   ", result.copied);
     Print("in parent", result.inParents);
     Print("MISSING  ", result.missing);
-    std::printf("%s is 0x%08X, %zu bytes, %zu in the file\n", options.name.c_str(), result.crc, size, bytes.size());
+    std::printf("%s is 0x%08X, %zu bytes, %zu in the file\n", options.name.c_str(), result.crc, size, fileSize);
     return 0;
 }
 
