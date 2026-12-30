@@ -36,15 +36,8 @@ public:
     uint32_t muiNbSectors = 0;
     std::vector<uint64_t> mSectorTable;
     std::vector<uint32_t> mLookup;
-    std::vector<uint8_t>* mpDecompBuffer = nullptr;
-    uint32_t muiDecompSize = 0;
-    bool mbCopy = false;
-    bool mbBigEndian32 = true;
 
     uint32_t GetNbSectors() const { return muiNbSectors; }
-    const uint64_t* GetSectorTable() const { return mSectorTable.data(); }
-    uint32_t GetDecompSize() const { return muiDecompSize; }
-    bool GetCopy() const { return mbCopy; }
 
     static uint32_t ReadU32(const uint8_t* p, bool bigEndian)
     {
@@ -74,7 +67,6 @@ public:
         mCompHeader = {};
         mCompHeader.uiMagicNumber = kMagic;
         mCompHeader.bigEndian = bigEndian;
-        mbBigEndian32 = bigEndian;
         mCompHeader.uiSectorSize = ReadU32(file + 4, bigEndian);
         mCompHeader.uiTotalHeaderSize = ReadU32(file + 8, bigEndian);
         mCompHeader.uiBigChunkSize = ReadU32(file + 12, bigEndian);
@@ -141,14 +133,12 @@ private:
         mSectorTable = std::move(sectorEnds);
         mLookup = std::move(sectorLookup);
         muiNbSectors = sectorCount;
-        muiDecompSize = static_cast<uint32_t>(uncompressedSize);
         mCompHeader.uiCompDataSize = compressedSize;
         mCompHeader.uiUncompFileSize = uncompressedSize;
         mCompHeader.uiNbSectorsCompData = sectorCount;
         mCompHeader.uiPadding = wideOffsets ? ReadU32(container + 36, bigEndian) : 0;
         mCompHeader.wideOffsets = wideOffsets;
         mCompHeader.lookupFirst = lookupFirst;
-        mbBigEndian32 = bigEndian && !wideOffsets;
         return true;
     }
 
@@ -316,14 +306,6 @@ private:
         if (failed)
             throw std::runtime_error("BUDecompress: parallel decompress failed");
         return output;
-    }
-
-public:
-    void DecompressInto(const uint8_t* file, size_t size, std::vector<uint8_t>& out)
-    {
-        out = Decompress(file, size);
-        mpDecompBuffer = &out;
-        muiDecompSize = static_cast<uint32_t>(out.size());
     }
 };
 
