@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -160,8 +159,8 @@ namespace pkztool
     public:
         explicit SuitEar(const BUImage::Image& diffuse) : box(BoxOf(diffuse))
         {
-            const uint32_t w = box[2], h = box[3];
-            const BUImage::Image part = BUImage::Crop(diffuse, box[0], box[1], w, h);
+            const uint32_t w = box.width, h = box.height;
+            const BUImage::Image part = BUImage::Crop(diffuse, box.x, box.y, w, h);
             std::vector<uint8_t> open(size_t(w) * h), red(open.size()), blue(open.size());
             std::vector<uint32_t> xs, ys;
             for (uint32_t y = 0; y < h; ++y)
@@ -221,23 +220,28 @@ namespace pkztool
 
         void CopyEar(BUImage::Image& target, const BUImage::Image& original) const
         {
-            const auto to = BoxOf(target), from = BoxOf(original);
-            const BUImage::Image patch = BUImage::Resize(BUImage::Crop(original, from[0], from[1], from[2], from[3]),
-                                                         to[2], to[3], BUImage::Alpha::Data);
-            for (uint32_t y = 0; y < to[3]; ++y)
-                for (uint32_t x = 0; x < to[2]; ++x)
+            const Box to = BoxOf(target), from = BoxOf(original);
+            const BUImage::Image patch = BUImage::Resize(BUImage::Crop(original, from.x, from.y, from.width, from.height),
+                                                         to.width, to.height, BUImage::Alpha::Data);
+            for (uint32_t y = 0; y < to.height; ++y)
+                for (uint32_t x = 0; x < to.width; ++x)
                 {
-                    const size_t place = size_t(y * box[3] / to[3]) * box[2] + x * box[2] / to[2];
+                    const size_t place = size_t(y * box.height / to.height) * box.width + x * box.width / to.width;
                     if (mask[place])
-                        std::copy_n(&patch.rgba[(size_t(y) * to[2] + x) * 4], 4,
-                                    &target.rgba[(size_t(to[1] + y) * target.width + to[0] + x) * 4]);
+                        std::copy_n(&patch.rgba[(size_t(y) * to.width + x) * 4], 4,
+                                    &target.rgba[(size_t(to.y + y) * target.width + to.x + x) * 4]);
                 }
         }
 
     private:
         static constexpr int kRing = 4;
 
-        static std::array<uint32_t, 4> BoxOf(const BUImage::Image& image)
+        struct Box
+        {
+            uint32_t x, y, width, height;
+        };
+
+        static Box BoxOf(const BUImage::Image& image)
         {
             const uint32_t x0 = uint32_t(0.80 * image.width), y0 = uint32_t(0.17 * image.height);
             return { x0, y0, image.width - x0, uint32_t(0.31 * image.height) - y0 };
@@ -274,7 +278,7 @@ namespace pkztool
             return out;
         }
 
-        std::array<uint32_t, 4> box;
+        Box box;
         std::vector<uint8_t> mask;
     };
 
