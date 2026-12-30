@@ -1,5 +1,6 @@
 #include "RZModelCopy.h"
 #include "../BaseUtils/BUCRC.h"
+#include "../Formats/ChunkLayouts.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/PKChunkBuilders.h"
 #include "ResourceReferences.h"
@@ -9,6 +10,7 @@
 #include <set>
 
 using namespace pkzlib::package_detail;
+using PKZFormat::TASM::Xbox360::MeshLayout;
 
 namespace
 {
@@ -117,13 +119,13 @@ std::vector<RZModelCopy::Model> RZModelCopy::List(const PKPackage& package)
                 continue;
             for (const CMChunk* mesh : child.FindChildren(Geo_GeomMesh))
             {
-                for (size_t at = 48; at < mesh->data.size(); at += sizeof(uint32_t))
+                for (size_t at = PKZFormat::kMeshDescriptorSize; at < mesh->data.size(); at += sizeof(uint32_t))
                     model.requiredBoneCount = std::max(model.requiredBoneCount, Word(*mesh, at) + 1);
                 if (!model.lodCount)
                 {
                     ++model.meshCount;
-                    model.vertexCount += Word(*mesh, 16);
-                    model.indexCount += Word(*mesh, 24);
+                    model.vertexCount += Word(*mesh, MeshLayout::kVertexCount);
+                    model.indexCount += Word(*mesh, MeshLayout::kIndexCount);
                 }
             }
             ++model.lodCount;
