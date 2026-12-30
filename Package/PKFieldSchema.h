@@ -13,7 +13,7 @@
 
 #include "CMChunk.h"
 
-namespace pkfields
+namespace PKFieldSchema
 {
 
 enum class FieldType
@@ -702,4 +702,4 @@ inline void DumpTree(const CMChunk& chunk, const SchemaSet& schema, int depth, i
     }
 }
 
-}  // namespace pkfields
+}  // namespace PKFieldSchema

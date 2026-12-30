@@ -335,11 +335,11 @@ RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, const std::strin
 {
     if (source.isLittleEndian)
         throw std::runtime_error("only models of the Xbox 360 can be ripped");
-    const CMChunk rig = PKChunkBuilders::Take(source, kCMResourceType_Hierarchy, skeleton);
+    const CMChunk rig = PKChunkBuilders::CopyResource(source, kCMResourceType_Hierarchy, skeleton);
     const RZHierarchy bones = RZHierarchy::Load(rig, false);
     std::vector<CMChunk> found;
     for (const std::string& name : models)
-        Add(found, PKChunkBuilders::Take(source, kCMResourceType_Geometry, name));
+        Add(found, PKChunkBuilders::CopyResource(source, kCMResourceType_Geometry, name));
 
     CheckOwner(folder / kSkeleton, rig);
     Files files{{folder / kSkeleton, Bytes(rig)}};
@@ -367,7 +367,7 @@ RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, const std::strin
             continue;
         }
         const std::string name = HeaderOf(*record).GetName();
-        AddTexture(files, PKChunkBuilders::Take(source, *record), folder / kTextures,
+        AddTexture(files, PKChunkBuilders::CopyResource(source, *record), folder / kTextures,
                    pictures.Take(name.substr(0, name.find('['))));
         report.textures.push_back(name);
     }

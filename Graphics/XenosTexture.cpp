@@ -199,7 +199,7 @@ namespace XenosTexture
             if (level >= layout.levels.size() || face >= layout.faces)
                 throw std::runtime_error("XenosTexture: level or face outside the layout");
             const Layout::Level& l = layout.levels[level];
-            const Layout::Subresource& s = layout.Of(level);
+            const Layout::Subresource& s = layout.GetSubresource(level);
             const uint32_t bd = layout.blockDim, bpb = layout.bytesPerBlock;
             const uint32_t blocksW = (l.width + bd - 1) / bd, blocksH = (l.height + bd - 1) / bd;
             const size_t start = s.offset + size_t(face) * s.sliceSize;
@@ -320,7 +320,7 @@ namespace XenosTexture
         return tiled;
     }
 
-    std::vector<uint8_t> DecodeToRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
+    std::vector<uint8_t> DecodeRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
                                        const D3DFormat& f)
     {
         if (linear.size() < LinearSize(width, height, f))
@@ -403,7 +403,7 @@ namespace XenosTexture
         throw std::runtime_error(std::string("XenosTexture: no encoder for ") + f.Name());
     }
 
-    std::vector<uint8_t> EncodeRGBA8To8888(const uint8_t* rgba, uint32_t width, uint32_t height)
+    std::vector<uint8_t> ConvertRGBA8ToBGRA8(const uint8_t* rgba, uint32_t width, uint32_t height)
     {
         std::vector<uint8_t> out(size_t(width) * height * 4);
         for (size_t i = 0; i < size_t(width) * height; ++i)

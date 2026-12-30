@@ -85,7 +85,7 @@ CMChunkMaterialInfo CMChunkMaterialInfo::ParseLayered(const CMChunk& chunk)
     return material;
 }
 
-CMChunkMaterialInfo::VertexDeclaration CMChunkMaterialInfo::PCDeclaration(uint32_t format, bool packedSkin)
+CMChunkMaterialInfo::VertexDeclaration CMChunkMaterialInfo::BuildPCDeclaration(uint32_t format, bool packedSkin)
 {
     using V = VertexElement;
     VertexDeclaration declaration;

@@ -198,7 +198,7 @@ namespace pkztool
             paksDir += '/';
 
         PKPackageBuilder b;
-        b.littleEndian = littleEndian;
+        b.isLittleEndian = littleEndian;
         bool compress = false;
         struct StringFile
         {

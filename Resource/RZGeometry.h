@@ -539,7 +539,7 @@ private:
             return layout;
         }
         const auto pc = material.source && material.source->isLittleEndian
-                            ? CMChunkMaterialInfo::PCDeclaration(descriptor.vertexFormat, material.source->version != 41)
+                            ? CMChunkMaterialInfo::BuildPCDeclaration(descriptor.vertexFormat, material.source->version != 41)
                             : CMChunkMaterialInfo::VertexDeclaration{};
         const CMChunkMaterialInfo::VertexDeclaration* declaration =
             pc.elements.empty() ? material.FindDeclaration(descriptor.vertexFormat) : &pc;

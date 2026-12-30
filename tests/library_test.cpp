@@ -228,16 +228,16 @@ static void Swapped()
 
     const auto resource = [&](uint32_t library, size_t index) -> const CMChunk&
     { return *Library(pak, library).FindChildren(GenSub_Resource)[index]; };
-    const std::vector<uint8_t> two = Written(Take(pak, kCMResourceType_Texture, "Two"));
+    const std::vector<uint8_t> two = Written(CopyResource(pak, kCMResourceType_Texture, "Two"));
     Replace(pak, resource(Gen_TextureLibrary, 0), picture("Another", 128));
     pak = Again(pak);
     const CMChunkResourceHeader header(HeaderOf(const_cast<CMChunk&>(resource(Gen_TextureLibrary, 0))));
     Check(header.GetName() == "One" && header.GetCRC() == BUCRC().Generate("One"), "a new content keeps the name");
     Check(RZTexture::Load(pak, header).desc.width == 128, "the new content");
-    Check(Written(Take(pak, kCMResourceType_Texture, "Two")) == two, "the other resources stay");
+    Check(Written(CopyResource(pak, kCMResourceType_Texture, "Two")) == two, "the other resources stay");
 
     const std::vector<uint8_t> before = pak.Serialize();
-    Replace(pak, resource(Gen_TextureLibrary, 1), Take(pak, kCMResourceType_Texture, "Two"));
+    Replace(pak, resource(Gen_TextureLibrary, 1), CopyResource(pak, kCMResourceType_Texture, "Two"));
     Check(pak.Serialize() == before, "the same content");
 
     CMChunk* data = pak.last().FindChildren(Gen_PostLoadData).back();

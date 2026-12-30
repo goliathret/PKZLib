@@ -85,7 +85,7 @@ namespace PKChunkBuilders
     {
         uint32_t type;
         uint16_t version;
-        bool isAlwaysThere;
+        bool isRequired;
     };
 
     inline constexpr LibraryKind kLibraries[] = {
@@ -145,7 +145,7 @@ namespace PKChunkBuilders
         root.insert(ExportContext("HiRez", "Xbox360", "WorldWide"));
         root.insert(LodDistances(0, 3, 6, 18));
         for (const LibraryKind& kind : kLibraries)
-            if (kind.isAlwaysThere)
+            if (kind.isRequired)
                 root.insert(EmptyLibrary(kind));
         return root;
     }
@@ -181,7 +181,7 @@ namespace PKChunkBuilders
         return *header;
     }
 
-    inline bool HasData(const CMChunkResourceHeader& header)
+    inline bool HasPostLoadData(const CMChunkResourceHeader& header)
     {
         return header.GetDataOffset() && header.GetDataOffset() != UINT32_MAX;
     }
@@ -220,7 +220,7 @@ namespace PKChunkBuilders
         library.FindChild(GenSub_LibPreloadList)->Append<uint32_t>(crc);
     }
 
-    inline CMChunk Join(CMChunk record, CMChunk data)
+    inline CMChunk AttachPostLoadData(CMChunk record, CMChunk data)
     {
         CMChunkResourceHeader::SetDataOffset(HeaderOf(record), 0);
         CMChunkResourceHeader::SetDataOffset(HeaderOf(data), 0);
@@ -228,9 +228,9 @@ namespace PKChunkBuilders
         return record;
     }
 
-    inline const CMChunk* DataOf(const PKPackage& package, const CMChunkResourceHeader& header)
+    inline const CMChunk* FindPostLoadData(const PKPackage& package, const CMChunkResourceHeader& header)
     {
-        if (!HasData(header))
+        if (!HasPostLoadData(header))
             return nullptr;
         const CMChunk* data = package.FindRootAtOffset(header.GetDataOffset());
         const CMChunk* owner = data && data->GetMaskedID() == Gen_PostLoadData ? data->FindChild(GenSub_ResourceHeader)
@@ -240,14 +240,14 @@ namespace PKChunkBuilders
         return data;
     }
 
-    inline CMChunk Take(const PKPackage& package, const CMChunk& record)
+    inline CMChunk CopyResource(const PKPackage& package, const CMChunk& record)
     {
         CMChunk resource = record;
-        const CMChunk* data = DataOf(package, CMChunkResourceHeader(HeaderOf(resource)));
-        return data ? Join(std::move(resource), *data) : resource;
+        const CMChunk* data = FindPostLoadData(package, CMChunkResourceHeader(HeaderOf(resource)));
+        return data ? AttachPostLoadData(std::move(resource), *data) : resource;
     }
 
-    inline CMChunk Take(const PKPackage& package, uint32_t type, const std::string& name)
+    inline CMChunk CopyResource(const PKPackage& package, uint32_t type, const std::string& name)
     {
         const bool isNumber = name.rfind("0x", 0) == 0;
         const uint32_t crc = isNumber ? static_cast<uint32_t>(std::strtoul(name.c_str(), nullptr, 16)) : 0;
@@ -258,7 +258,7 @@ namespace PKChunkBuilders
         });
         if (!record)
             throw std::runtime_error("the package has no " + ToString(static_cast<CMResourceType>(type)) + " " + name);
-        return Take(package, *record);
+        return CopyResource(package, *record);
     }
 
     inline uint64_t SetOffsets(CMChunk& chunk, uint64_t offset)
@@ -309,7 +309,7 @@ namespace PKChunkBuilders
                         throw std::runtime_error(header.GetName() + " is of another system than the package");
                     CMChunk* data = record->FindChild(Gen_PostLoadData);
                     const uint64_t place = data ? UINT64_MAX : header.GetDataOffset();
-                    if (!data && HasData(header))
+                    if (!data && HasPostLoadData(header))
                     {
                         const auto found = known.find(place);
                         if (found != known.end())
@@ -371,7 +371,7 @@ namespace PKChunkBuilders
         package.ComputeLengths();
     }
 
-    inline uint32_t DataSum(const CMChunk& data)
+    inline uint32_t SumPostLoadDataCRCs(const CMChunk& data)
     {
         uint32_t sum = 0;
         const auto add = [&](const CMChunk& chunk)
@@ -390,7 +390,7 @@ namespace PKChunkBuilders
 
     inline uint32_t DataChecksum(const CMChunk& data)
     {
-        uint32_t sum = DataSum(data);
+        uint32_t sum = SumPostLoadDataCRCs(data);
         if (!data.isLittleEndian)
             CMChunk::ByteSwap(&sum, sizeof(sum));
         return sum;
@@ -431,7 +431,7 @@ namespace PKChunkBuilders
                 throw std::runtime_error("this data belongs to no resource");
         }
         const CMChunkResourceHeader before(HeaderOf(*record));
-        data = const_cast<CMChunk*>(DataOf(package, before));
+        data = const_cast<CMChunk*>(FindPostLoadData(package, before));
         if (owner->GetMaskedID() == Gen_PostLoadData && owner != data)
             throw std::runtime_error("the package has no data for " + before.GetName());
         if (chunk.isLittleEndian != place->isLittleEndian)
@@ -443,9 +443,9 @@ namespace PKChunkBuilders
             for (auto& [where, what] : changes)
                 std::swap(*where, what);
         };
-        const auto newSum = [&, old = data ? DataSum(*data) : 0](const CMChunk& now)
+        const auto newSum = [&, old = data ? SumPostLoadDataCRCs(*data) : 0](const CMChunk& now)
         {
-            uint32_t oldSwapped = old, sum = DataSum(now), swapped = sum;
+            uint32_t oldSwapped = old, sum = SumPostLoadDataCRCs(now), swapped = sum;
             CMChunk::ByteSwap(&oldSwapped, sizeof(old));
             CMChunk::ByteSwap(&swapped, sizeof(sum));
             const uint32_t stored = before.GetPostLoadDataCRC();

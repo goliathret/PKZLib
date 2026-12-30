@@ -23,7 +23,7 @@ public:
     std::vector<uint32_t> languages = { 1, 2, 5, 3, 4 };
     std::string exportQuality = "HiRez", exportPlatform = "Xbox360", exportRegion = "WorldWide";
     float lodDistances[4] = { 0.0f, 3.0f, 6.0f, 18.0f };
-    bool littleEndian = false;
+    bool isLittleEndian = false;
 
     std::vector<RZStringTable> stringTables;
     std::vector<RZTexture> textures;
@@ -40,7 +40,7 @@ public:
         std::vector<CMChunk> postLoads;
         postLoads.reserve(textures.size());
         for (const RZTexture& texture : textures)
-            postLoads.push_back(texture.BuildPostLoadData(0, littleEndian));
+            postLoads.push_back(texture.BuildPostLoadData(0, isLittleEndian));
 
         PKPackage pkg = AssembleLibraries(postLoads);
         if (postLoads.empty())
@@ -56,7 +56,7 @@ public:
             CMChunk& post = postLoads[i];
             CMChunk& postHeader = *post.FindChild(GenSub_ResourceHeader);
             const uint32_t crc = CMChunkResourceHeader(postHeader).GetPostLoadDataCRC();
-            postHeader = textures[i].BuildResourceHeader(offset, crc, littleEndian);
+            postHeader = textures[i].BuildResourceHeader(offset, crc, isLittleEndian);
             *resources[i]->FindChild(GenSub_ResourceHeader) = postHeader;
             offset += post.SerializedSize();
         }
@@ -69,12 +69,12 @@ private:
     PKPackage AssembleLibraries(const std::vector<CMChunk>& postLoads) const
     {
         PKPackage pkg;
-        pkg.isLittleEndian = littleEndian;
-        CMChunk root = PKChunkBuilders::Root(littleEndian);
-        root.AddChild(PKChunkBuilders::PackageHeader(packageId, buildStamp.empty() ? packageName : buildStamp, "", littleEndian));
-        root.AddChild(PKChunkBuilders::Languages(languages, littleEndian));
-        root.AddChild(PKChunkBuilders::ExportContext(exportQuality, exportPlatform, exportRegion, littleEndian));
-        root.AddChild(PKChunkBuilders::LodDistances(lodDistances[0], lodDistances[1], lodDistances[2], lodDistances[3], littleEndian));
+        pkg.isLittleEndian = isLittleEndian;
+        CMChunk root = PKChunkBuilders::Root(isLittleEndian);
+        root.AddChild(PKChunkBuilders::PackageHeader(packageId, buildStamp.empty() ? packageName : buildStamp, "", isLittleEndian));
+        root.AddChild(PKChunkBuilders::Languages(languages, isLittleEndian));
+        root.AddChild(PKChunkBuilders::ExportContext(exportQuality, exportPlatform, exportRegion, isLittleEndian));
+        root.AddChild(PKChunkBuilders::LodDistances(lodDistances[0], lodDistances[1], lodDistances[2], lodDistances[3], isLittleEndian));
 
         struct Slot { uint32_t id; uint16_t version; };
         static const Slot kOrder[] = {
@@ -95,22 +95,22 @@ private:
                 continue;
             if (slot.id == Gen_GameObjLibrary && !gameObjects.empty())
             {
-                if (littleEndian)
+                if (isLittleEndian)
                     throw std::invalid_argument("Xbox game objects require big-endian output");
                 root.insert(PKChunkBuilders::GameObjects(gameObjects));
                 continue;
             }
             if (slot.id == Gen_StringTableLibrary)
             {
-                root.AddChild(RZStringTable::BuildLibrary(stringTables, littleEndian));
+                root.AddChild(RZStringTable::BuildLibrary(stringTables, isLittleEndian));
                 continue;
             }
             if (slot.id == Gen_TextureLibrary && !textures.empty())
             {
                 CMChunk lib = CMChunk::Container(Gen_TextureLibrary, 2);
-                lib.isLittleEndian = littleEndian;
+                lib.isLittleEndian = isLittleEndian;
                 CMChunk info = CMChunk::Leaf(GenSub_Info, 1, {});
-                info.isLittleEndian = littleEndian;
+                info.isLittleEndian = isLittleEndian;
                 info.Append<uint32_t>(static_cast<uint32_t>(textures.size()));
                 lib.AddChild(std::move(info));
                 for (const CMChunk& post : postLoads)
@@ -120,30 +120,30 @@ private:
             }
             if (slot.id == Gen_FontLibrary && !fonts.empty())
             {
-                root.AddChild(RZFont::BuildLibrary(fonts, littleEndian));
+                root.AddChild(RZFont::BuildLibrary(fonts, isLittleEndian));
                 continue;
             }
             if (slot.id == Gen_TextStyleLibrary && !textStyles.empty())
             {
-                root.AddChild(RZTextStyle::BuildLibrary(textStyles, littleEndian));
+                root.AddChild(RZTextStyle::BuildLibrary(textStyles, isLittleEndian));
                 continue;
             }
             if (slot.id == Gen_HUDLibrary && !windows.empty())
             {
-                root.AddChild(RZHudWindow::BuildLibrary(windows, littleEndian));
+                root.AddChild(RZHudWindow::BuildLibrary(windows, isLittleEndian));
                 continue;
             }
             CMChunk lib = CMChunk::Container(slot.id, slot.version);
-            lib.isLittleEndian = littleEndian;
+            lib.isLittleEndian = isLittleEndian;
             CMChunk info = CMChunk::Leaf(GenSub_Info, 1, {});
-            info.isLittleEndian = littleEndian;
+            info.isLittleEndian = isLittleEndian;
             info.Append<uint32_t>(0);
             lib.AddChild(std::move(info));
             if (slot.id == Gen_FoliageLibrary)
             {
 
                 CMChunk fh = CMChunk::Leaf(Foliage_LibraryHeader, 1, std::vector<uint8_t>(12, 0));
-                fh.isLittleEndian = littleEndian;
+                fh.isLittleEndian = isLittleEndian;
                 lib.AddChild(std::move(fh));
             }
             root.AddChild(std::move(lib));

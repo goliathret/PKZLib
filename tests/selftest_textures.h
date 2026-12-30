@@ -65,7 +65,7 @@ namespace selftest
 
         {
             const std::vector<uint8_t> block = { 0x00, 0xF8, 0xE0, 0x07, 0x55, 0x55, 0x00, 0x00 };
-            const std::vector<uint8_t> out = XenosTexture::DecodeToRGBA8(
+            const std::vector<uint8_t> out = XenosTexture::DecodeRGBA8(
                 block, 4, 4, XenosTexture::D3DFormat::Decode(XenosTexture::D3DFormat::kDXT1Tiled));
             Check(out[0] == 0 && out[1] == 255 && out[2] == 0 && out[8 * 4 + 0] == 255 && out[8 * 4 + 1] == 0,
                   "DXT1 block decodes endpoint colours");
@@ -103,10 +103,10 @@ namespace selftest
                 rgba[i * 4 + 3] = 255;
             }
             const XenosTexture::D3DFormat dxt1 = XenosTexture::D3DFormat::Decode(XenosTexture::D3DFormat::kDXT1Tiled);
-            Check(XenosTexture::DecodeToRGBA8(XenosTexture::EncodeRGBA8(rgba.data(), W, H, dxt5), W, H, dxt5) == rgba,
+            Check(XenosTexture::DecodeRGBA8(XenosTexture::EncodeRGBA8(rgba.data(), W, H, dxt5), W, H, dxt5) == rgba,
                   "DXT5 encode/decode round-trips two exact colours");
             rgba[3] = 0;
-            const std::vector<uint8_t> back = XenosTexture::DecodeToRGBA8(XenosTexture::EncodeRGBA8(rgba.data(), W, H, dxt1), W, H, dxt1);
+            const std::vector<uint8_t> back = XenosTexture::DecodeRGBA8(XenosTexture::EncodeRGBA8(rgba.data(), W, H, dxt1), W, H, dxt1);
             Check(back[3] == 0 && back[7] == 255 && back[4] == 0 && back[6] == 255, "DXT1 encode keeps a transparent texel");
         }
 

@@ -294,7 +294,7 @@ public:
         return nullptr;
     }
 
-    static VertexDeclaration PCDeclaration(uint32_t format, bool packedSkin = false);
+    static VertexDeclaration BuildPCDeclaration(uint32_t format, bool packedSkin = false);
 
     std::vector<uint8_t> ShaderContainer(const ShaderRecord& record) const
     {

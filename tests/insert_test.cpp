@@ -44,7 +44,7 @@ static void Scripts()
 {
     using namespace PKChunkBuilders;
     const auto take = [](const PKPackage& from, const std::string& name)
-    { return Take(from, kCMResourceType_Texture, name); };
+    { return CopyResource(from, kCMResourceType_Texture, name); };
     const CMChunk one = Resource("One", {1, 2, 3}), two = Resource("Two[Hi]", {4}), three = Resource("Three", {5, 6});
 
     PKPackage pak;
@@ -213,6 +213,6 @@ int main()
     auto package = builder.Build();
     Check(package.last().last().GetMaskedID() == Gen_GameObjLibrary);
     Check(package.last().last().children.size() == 2);
-    builder.littleEndian = true;
+    builder.isLittleEndian = true;
     Reject([&] { builder.Build(); });
 }

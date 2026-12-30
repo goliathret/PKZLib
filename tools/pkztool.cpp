@@ -455,10 +455,10 @@ namespace
             std::fprintf(stderr, "fields requires -g <game> (e.g. -g SD-PC)\n");
             return 2;
         }
-        const std::string schemaPath = pkfields::ResolveGameSchema(gGameSchema);
-        pkfields::SchemaSet schema;
+        const std::string schemaPath = PKFieldSchema::ResolveGameSchema(gGameSchema);
+        PKFieldSchema::SchemaSet schema;
         std::string err;
-        if (!pkfields::LoadSchemaFile(schemaPath, schema, err))
+        if (!PKFieldSchema::LoadSchemaFile(schemaPath, schema, err))
         {
             std::fprintf(stderr, "pkztool: %s\n", err.c_str());
             return 1;
@@ -470,7 +470,7 @@ namespace
         pkg.isLittleEndian = gLittleEndian || (schema.endian != "big");
         pkg.ReadFromFile(path);
         for (const CMChunk& root : pkg.rootChunks)
-            pkfields::DumpTree(root, schema, 0, maxDepth, filter);
+            PKFieldSchema::DumpTree(root, schema, 0, maxDepth, filter);
         return 0;
     }
 

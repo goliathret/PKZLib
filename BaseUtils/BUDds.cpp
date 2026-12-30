@@ -319,7 +319,7 @@ namespace BUDds
             {
                 const auto start = level.data.begin() + z * sliceSize;
                 const std::vector<uint8_t> slice(start, start + sliceSize);
-                const auto decoded = XenosTexture::DecodeToRGBA8(slice, level.width, level.height,
+                const auto decoded = XenosTexture::DecodeRGBA8(slice, level.width, level.height,
                                                                  XenosTexture::D3DFormat::Decode(format));
                 rgba.insert(rgba.end(), decoded.begin(), decoded.end());
             }

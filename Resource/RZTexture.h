@@ -232,7 +232,7 @@ public:
         return post;
     }
 
-    CMChunk Build() const { return PKChunkBuilders::Join(BuildLibraryResource(0), BuildPostLoadData(0)); }
+    CMChunk Build() const { return PKChunkBuilders::AttachPostLoadData(BuildLibraryResource(0), BuildPostLoadData(0)); }
 
     static uint32_t PostLoadCRC(const std::vector<uint8_t>& textureData, bool littleEndian)
     {

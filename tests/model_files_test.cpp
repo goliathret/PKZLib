@@ -622,13 +622,13 @@ void Folders()
     Check(built.changed.empty(), "an unchanged folder counts as changed");
     Check(Corners(SceneOf(same)) == Corners(SceneOf(game)), "an unchanged folder gives another mesh");
     Check(TextureOf(same).gpuData == TextureOf(game).gpuData, "an unchanged folder gives another texture");
-    Check(PKChunkBuilders::Take(same, kModelType, "Hero").children.size() ==
-                  PKChunkBuilders::Take(game, kModelType, "Hero[Hi]").children.size() &&
-              Written(PKChunkBuilders::Take(same, kModelType, "Hero")) ==
-                  Written(PKChunkBuilders::Take(game, kModelType, "Hero")),
+    Check(PKChunkBuilders::CopyResource(same, kModelType, "Hero").children.size() ==
+                  PKChunkBuilders::CopyResource(game, kModelType, "Hero[Hi]").children.size() &&
+              Written(PKChunkBuilders::CopyResource(same, kModelType, "Hero")) ==
+                  Written(PKChunkBuilders::CopyResource(game, kModelType, "Hero")),
           "an unchanged model is another chunk");
-    Check(Written(PKChunkBuilders::Take(same, kCMResourceType_Texture, "Skin")) ==
-              Written(PKChunkBuilders::Take(game, kCMResourceType_Texture, "Skin")),
+    Check(Written(PKChunkBuilders::CopyResource(same, kCMResourceType_Texture, "Skin")) ==
+              Written(PKChunkBuilders::CopyResource(game, kCMResourceType_Texture, "Skin")),
           "an unchanged texture is another chunk");
 
     const auto write = [&](const std::vector<uint8_t>& file)

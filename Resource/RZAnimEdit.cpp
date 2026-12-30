@@ -1187,7 +1187,7 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
 
 CMChunk RZAnimEdit::Build() const
 {
-    return PKChunkBuilders::Join(BuildResource(0), BuildPostLoad(0));
+    return PKChunkBuilders::AttachPostLoadData(BuildResource(0), BuildPostLoad(0));
 }
 
 CMChunk RZAnimEdit::BuildCue() const

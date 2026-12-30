@@ -336,7 +336,7 @@ namespace selftest
         Check(Throws([&] { RZGeometry::Load(pkg, missing); }), "a missing resource does not decode unrelated geometry");
     }
 
-    inline CMChunk HideTestMesh(uint32_t material, uint32_t vertexOffset, uint32_t firstIndex, uint32_t indexCount)
+    inline CMChunk BuildMeshDescriptor(uint32_t material, uint32_t vertexOffset, uint32_t firstIndex, uint32_t indexCount)
     {
         CMChunk mesh = CMChunk::Leaf(Geo_GeomMesh, RZGeometry::kMeshVersionEOT, {});
         for (uint32_t value : { material, vertexOffset, 12u, 1u, 3u, firstIndex, indexCount, 0u, 0xFFFFFFFFu, 1u, 4u, 0u })
@@ -344,7 +344,7 @@ namespace selftest
         return mesh;
     }
 
-    inline CMChunk HideTestLodInfo(uint32_t lodIndex, uint32_t meshes)
+    inline CMChunk BuildLodInfo(uint32_t lodIndex, uint32_t meshes)
     {
         CMChunk info = CMChunk::Leaf(Geo_GeomLODInfo, 6, {});
         for (uint32_t value : { meshes, 0u, 0u, lodIndex, 0x20000u, 0u })
@@ -359,12 +359,12 @@ namespace selftest
                                                             0x11223344, "suit");
         CMChunk geometry = CMChunk::Container(Geo_Geometry, 3);
         CMChunk lod0 = CMChunk::Container(Geo_GeomLOD, 3);
-        lod0.AddChild(HideTestLodInfo(0, 2));
-        lod0.AddChild(HideTestMesh(0, 0, 0, 3));
-        lod0.AddChild(HideTestMesh(1, 64, 4, 4));
+        lod0.AddChild(BuildLodInfo(0, 2));
+        lod0.AddChild(BuildMeshDescriptor(0, 0, 0, 3));
+        lod0.AddChild(BuildMeshDescriptor(1, 64, 4, 4));
         CMChunk lod1 = CMChunk::Container(Geo_GeomLOD, 3);
-        lod1.AddChild(HideTestLodInfo(1, 1));
-        lod1.AddChild(HideTestMesh(1, 0, 0, 3));
+        lod1.AddChild(BuildLodInfo(1, 1));
+        lod1.AddChild(BuildMeshDescriptor(1, 0, 0, 3));
         geometry.AddChild(std::move(lod0));
         geometry.AddChild(std::move(lod1));
         CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
@@ -375,7 +375,7 @@ namespace selftest
 
         const auto buffers = [](uint32_t lodIndex, std::vector<uint16_t> indexValues, size_t vertexBytes) {
             CMChunk lod = CMChunk::Container(Geo_GeomLOD, 3);
-            lod.AddChild(HideTestLodInfo(lodIndex, lodIndex ? 1 : 2));
+            lod.AddChild(BuildLodInfo(lodIndex, lodIndex ? 1 : 2));
             CMChunk indices = CMChunk::Leaf(GenSub_IndexList, 2, {});
             for (uint16_t index : indexValues)
                 indices.Append(index);

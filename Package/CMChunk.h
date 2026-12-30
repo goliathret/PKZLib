@@ -375,11 +375,11 @@ private:
         return std::string(text.begin(), text.end());
     }
 
-    static constexpr uint32_t kMostNested = 256;
+    static constexpr uint32_t kMaxDepth = 256;
 
     static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian, uint32_t depth = 0)
     {
-        if (depth > kMostNested)
+        if (depth > kMaxDepth)
             throw std::runtime_error("Chunks are nested too deeply");
         if (pos + 8 > size)
             throw std::runtime_error("Failed to read chunk header");

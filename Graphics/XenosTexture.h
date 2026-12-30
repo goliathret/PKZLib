@@ -105,7 +105,7 @@ namespace XenosTexture
         std::vector<Level> levels;
 
         uint32_t Total() const { return baseSize + mipSize; }
-        const Subresource& Of(uint32_t level) const { return subresources[levels[level].subresource]; }
+        const Subresource& GetSubresource(uint32_t level) const { return subresources[levels[level].subresource]; }
 
         size_t BlockOffset(uint32_t level, uint32_t x, uint32_t y, uint32_t z, const D3DFormat& f) const;
     };
@@ -121,12 +121,12 @@ namespace XenosTexture
     std::vector<uint8_t> Untile(const uint8_t* data, size_t size, uint32_t width, uint32_t height, const D3DFormat& f);
     std::vector<uint8_t> Tile(const uint8_t* linear, uint32_t width, uint32_t height, const D3DFormat& f);
 
-    std::vector<uint8_t> DecodeToRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
+    std::vector<uint8_t> DecodeRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
                                        const D3DFormat& f);
     std::vector<uint8_t> EncodeRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height, const D3DFormat& f);
     std::vector<uint8_t> UntileVolume(const uint8_t* data, size_t size, uint32_t width, uint32_t height,
                                        uint32_t depth, const D3DFormat& format);
     std::vector<uint8_t> TileVolume(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
                                      uint32_t depth, const D3DFormat& format);
-    std::vector<uint8_t> EncodeRGBA8To8888(const uint8_t* rgba, uint32_t width, uint32_t height);
+    std::vector<uint8_t> ConvertRGBA8ToBGRA8(const uint8_t* rgba, uint32_t width, uint32_t height);
 }

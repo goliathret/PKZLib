@@ -110,7 +110,7 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
         const auto* materialSource = geometry.materials[materialIndex].source;
         const bool pcVertices = materialSource && materialSource->isLittleEndian;
         const bool packedPCSkin = meshChunk.version == PKZFormat::kMeshVersionWithMaterialList;
-        const auto pcDeclaration = pcVertices ? CMChunkMaterialInfo::PCDeclaration(vertexFormat, packedPCSkin)
+        const auto pcDeclaration = pcVertices ? CMChunkMaterialInfo::BuildPCDeclaration(vertexFormat, packedPCSkin)
                                               : CMChunkMaterialInfo::VertexDeclaration{};
         const auto* declaration = pcVertices ? &pcDeclaration
                                              : geometry.materials[materialIndex].FindDeclaration(vertexFormat);

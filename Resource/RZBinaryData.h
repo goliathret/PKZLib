@@ -67,6 +67,6 @@ public:
         CMChunk content = CMChunk::Container(Gen_PostLoadData, 1);
         content.insert(header);
         content.insert(CMChunk::Leaf(BinaryData_Data, kVersion, std::move(bytes)));
-        return PKChunkBuilders::Join(std::move(resource), std::move(content));
+        return PKChunkBuilders::AttachPostLoadData(std::move(resource), std::move(content));
     }
 };

@@ -220,7 +220,7 @@ std::vector<uint8_t> RZTexture::DecodeXbox() const
     std::vector<uint8_t> rgba;
     for (const auto& level : levels)
     {
-        auto pixels = XenosTexture::DecodeToRGBA8(level.data, level.width, level.height * level.depth, format);
+        auto pixels = XenosTexture::DecodeRGBA8(level.data, level.width, level.height * level.depth, format);
         rgba.insert(rgba.end(), pixels.begin(), pixels.end());
     }
     return slices > 1 ? ReorderSlices(rgba, desc.width, desc.height, slices, SliceLayout::HorizontalStrip)
@@ -242,10 +242,10 @@ std::vector<uint8_t> RZTexture::XboxDds() const
     {
         for (auto& level : image.levels)
         {
-            const auto rgba = XenosTexture::DecodeToRGBA8(level.data, level.width, level.height * level.depth,
+            const auto rgba = XenosTexture::DecodeRGBA8(level.data, level.width, level.height * level.depth,
                                                           desc.Format());
             level.data =
-                XenosTexture::EncodeRGBA8To8888(rgba.data(), level.width, level.height * level.depth);
+                XenosTexture::ConvertRGBA8ToBGRA8(rgba.data(), level.width, level.height * level.depth);
         }
     }
     return BUDds::Encode(image);
@@ -436,7 +436,7 @@ void RZTexture::Descriptor::UpdateLowHeader()
     const uint32_t levels = std::max(1u, mipLevels);
     const uint32_t first = std::min(2u, levels - 1);
     const XenosTexture::Layout::Level& level = layout.levels[first];
-    const XenosTexture::Layout::Subresource& surface = layout.Of(first);
+    const XenosTexture::Layout::Subresource& surface = layout.GetSubresource(first);
     lowLevels = levels - first;
     lowWidth = static_cast<uint16_t>(level.width);
     lowHeight = static_cast<uint16_t>(level.height);

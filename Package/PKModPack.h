@@ -90,8 +90,8 @@ public:
                     return false;
                 letter = letter << 6 | (next & 0x3F);
             }
-            constexpr uint32_t kLeast[] = {0, 0x80, 0x800, 0x10000};
-            if (letter < kLeast[more] || letter > 0x10FFFF || (letter >= 0xD800 && letter < 0xE000))
+            constexpr uint32_t kMinCodePoint[] = {0, 0x80, 0x800, 0x10000};
+            if (letter < kMinCodePoint[more] || letter > 0x10FFFF || (letter >= 0xD800 && letter < 0xE000))
                 return false;
             i += more + 1;
         }
@@ -100,8 +100,8 @@ public:
 
     static bool IsSafePath(std::string_view path)
     {
-        constexpr size_t kLongest = 240;
-        if (path.empty() || path.size() > kLongest || path.back() == '/' || !IsUtf8(path))
+        constexpr size_t kMaxPathLength = 240;
+        if (path.empty() || path.size() > kMaxPathLength || path.back() == '/' || !IsUtf8(path))
             return false;
         while (!path.empty())
         {
