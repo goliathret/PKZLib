@@ -48,10 +48,6 @@ std::string BoneName(const RZHierarchy::Bone& bone)
 {
     return !bone.name.empty() && BUCRC().Generate(bone.name) == bone.crc ? bone.name : Hex(bone.crc);
 }
-std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton)
-{
-    return skeleton.BindPose();
-}
 
 std::optional<BUMatrix> TryInvert(const BUMatrix& m)
 {

@@ -12,7 +12,6 @@ std::string Hex(uint32_t value);
 uint32_t ParseCRC(const std::string& text);
 std::string BoneName(const RZHierarchy::Bone& bone);
 
-std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton);
 std::optional<BUMatrix> TryInvert(const BUMatrix& m);
 BUMatrix Invert(const BUMatrix& m);
 

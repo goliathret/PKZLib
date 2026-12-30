@@ -133,9 +133,7 @@ namespace pkztool
 
     inline int Hud(const std::string& path, const std::string& only, bool littleEndian)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = littleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = OpenPackage(path, littleEndian);
         const auto names = NameTable(pkg);
         int n = 0;
         for (const RZHudWindow& w : RZHudWindow::All(pkg))

@@ -140,7 +140,7 @@ RZAnimScene::Mesh DrawBones(const RZHierarchy& skeleton)
 {
     RZAnimScene::Mesh mesh;
     mesh.name = "Bones";
-    const std::vector<BUMatrix> world = skeleton.WorldPose(BindPose(skeleton));
+    const std::vector<BUMatrix> world = skeleton.WorldPose(skeleton.BindPose());
     const auto place = [&](size_t bone)
     { return BUVector3(world[bone].m[3][0], world[bone].m[3][1], world[bone].m[3][2]); };
     const auto triangle = [&](uint16_t bone, const BUVector3& a, const BUVector3& b, const BUVector3& c)
@@ -929,7 +929,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     }
     const uint32_t steps = std::max(1u, uint32_t(std::lround(info.duration / info.interval)));
 
-    const std::vector<BUMatrix> rest = skeleton.WorldPose(BindPose(skeleton));
+    const std::vector<BUMatrix> rest = skeleton.WorldPose(skeleton.BindPose());
     std::vector<BUMatrix> fileRest(count), toGame(count);
     std::vector<bool> isKnown(count);
     const std::vector<BUMatrix> restNodes = WorldMatrices(nodes, 0, true);
@@ -1026,7 +1026,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     for (uint32_t step = 0; step <= steps; ++step)
     {
         const float time = std::min(first + std::min(step * info.interval, info.duration), last);
-        std::vector<CMTransforms> pose = BindPose(skeleton);
+        std::vector<CMTransforms> pose = skeleton.BindPose();
         if (isSameRest && !hasNodesBetween)
         {
             for (size_t bone = 0; bone < count; ++bone)
