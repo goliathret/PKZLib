@@ -168,6 +168,25 @@ void SortTracks(RZHAnim& clip)
         for (auto* channel : {&track.translation, &track.rotation, &track.scale})
             SortSegments(*channel);
 }
+
+std::vector<CMTransforms> SampleTracks(const RZHAnim& clip, const RZHierarchy& skeleton, float time,
+                                       std::vector<CMTransforms> pose)
+{
+    if (!std::isfinite(time))
+        throw std::runtime_error("Invalid animation sample time.");
+    time = std::clamp(time, 0.f, clip.info.duration);
+    auto map = clip.Map(skeleton);
+    for (size_t i = 0; i < clip.tracks.size(); ++i)
+        if (map[i] >= 0)
+        {
+            const auto& track = clip.tracks[i];
+            auto& transform = pose[size_t(map[i])];
+            transform.translation = SampleChannel(track.translation, time, transform.translation, false);
+            transform.rotation = SampleChannel(track.rotation, time, transform.rotation, true);
+            transform.scale = SampleChannel(track.scale, time, transform.scale, false);
+        }
+    return pose;
+}
 } // namespace
 
 RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMode mode)
@@ -277,42 +296,15 @@ std::vector<CMTransforms> RZHAnim::Sample(const RZHierarchy& skeleton, float tim
     if (IsAdditive())
         throw std::runtime_error(
             "Additive animation requires a base pose; standalone sampling is unsupported.");
-    if (!std::isfinite(time))
-        throw std::runtime_error("Invalid animation sample time.");
-    time = std::clamp(time, 0.f, info.duration);
-    auto map = Map(skeleton);
     std::vector<CMTransforms> pose;
     for (auto& bone : skeleton.bones)
         pose.push_back(bone.bind);
-    for (size_t i = 0; i < tracks.size(); ++i)
-        if (map[i] >= 0)
-        {
-            const auto& track = tracks[i];
-            auto& transform = pose[size_t(map[i])];
-            transform.translation = SampleChannel(track.translation, time, transform.translation, false);
-            transform.rotation = SampleChannel(track.rotation, time, transform.rotation, true);
-            transform.scale = SampleChannel(track.scale, time, transform.scale, false);
-        }
-    return pose;
+    return SampleTracks(*this, skeleton, time, std::move(pose));
 }
 
 std::vector<CMTransforms> RZHAnim::SampleDelta(const RZHierarchy& skeleton, float time) const
 {
-    if (!std::isfinite(time))
-        throw std::runtime_error("Invalid animation sample time.");
-    time = std::clamp(time, 0.f, info.duration);
-    auto map = Map(skeleton);
-    std::vector<CMTransforms> pose(skeleton.bones.size());
-    for (size_t i = 0; i < tracks.size(); ++i)
-        if (map[i] >= 0)
-        {
-            const auto& track = tracks[i];
-            auto& transform = pose[size_t(map[i])];
-            transform.translation = SampleChannel(track.translation, time, transform.translation, false);
-            transform.rotation = SampleChannel(track.rotation, time, transform.rotation, true);
-            transform.scale = SampleChannel(track.scale, time, transform.scale, false);
-        }
-    return pose;
+    return SampleTracks(*this, skeleton, time, std::vector<CMTransforms>(skeleton.bones.size()));
 }
 
 void RZHAnim::AppendKeyframes(const CMChunk& buffer, bool littleEndian, float byteRange)
