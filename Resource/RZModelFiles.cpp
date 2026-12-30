@@ -1,5 +1,4 @@
 #include "RZModelFiles.h"
-#include "../BaseUtils/BUCRC.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/PKChunkBuilders.h"
 #include "RZModelScene.h"
@@ -148,8 +147,7 @@ void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, con
     for (const auto& notes : {scene.notes, scene.ToModel(geometry, buffers)})
         for (const std::string& note : notes)
             report.notes.push_back(name + ": " + note);
-    const std::vector<uint8_t> bytes = Bytes(buffers);
-    SetChecksum(model, name, BUCRC().GenerateRaw(bytes.data(), bytes.size()));
+    SetChecksum(model, name, PKChunkBuilders::DataChecksum(Need(model, Gen_PostLoadData, name)));
     report.changed.push_back(name);
 }
 
@@ -404,6 +402,34 @@ RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, const std::strin
     return report;
 }
 
+std::vector<uint8_t> RZModelFiles::ExportMesh(const CMChunk& model, const RZHierarchy& skeleton)
+{
+    CMChunk copy = model;
+    const std::string name = HeaderOf(copy).GetName();
+    CMChunk& buffers = Need(Need(copy, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    return RZModelScene::FromModel(Need(copy, Geo_Geometry, name), buffers).ToGlb(skeleton);
+}
+
+std::vector<std::string> RZModelFiles::ImportMesh(CMChunk& model, const std::vector<uint8_t>& glb,
+                                                  const std::string& path, const RZHierarchy& skeleton)
+{
+    const std::string name = HeaderOf(model).GetName();
+    CMChunk& geometry = Need(model, Geo_Geometry, name);
+    CMChunk& buffers = Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
+    const RZModelScene scene = RZModelScene::FromGlb(glb, path, skeleton, original);
+    std::vector<std::string> notes = scene.notes;
+    for (std::string& note : scene.ToModel(geometry, buffers))
+        notes.push_back(std::move(note));
+    SetChecksum(model, name, PKChunkBuilders::DataChecksum(Need(model, Gen_PostLoadData, name)));
+    return notes;
+}
+
+CMChunk RZModelFiles::LoadSkeleton(const fs::path& folder)
+{
+    return CMChunk::ReadFromFile(folder / kSkeleton);
+}
+
 std::vector<CMChunk> RZModelFiles::LoadTextures(const fs::path& folder, Report* report)
 {
     Report local;
@@ -425,7 +451,7 @@ std::vector<CMChunk> RZModelFiles::LoadModels(const fs::path& folder, Report* re
     Report& out = report ? *report : local;
     const fs::path bones = folder / kSkeleton;
     const RZHierarchy skeleton =
-        WithPath(bones, [&] { return RZHierarchy::Load(CMChunk::ReadFromFile(bones), false); });
+        WithPath(bones, [&] { return RZHierarchy::Load(LoadSkeleton(folder), false); });
     std::vector<CMChunk> models;
     for (const fs::path& path : Sorted(folder))
         if (fs::exists(path / kModel))
@@ -437,15 +463,14 @@ std::vector<CMChunk> RZModelFiles::LoadModels(const fs::path& folder, Report* re
 
 PKPackage RZModelFiles::Build(const fs::path& folder, uint32_t packageId, const std::string& name, Report* report)
 {
+    using PKChunkBuilders::Library;
     PKPackage package;
     package.insert(PKChunkBuilders::PackageRoot(packageId, name));
-    // A surface looks for its textures when it is loaded, so they come first.
-    package.last().insert(PKChunkBuilders::EmptyLibrary(Gen_TextureLibrary, 2));
     for (CMChunk& texture : LoadTextures(folder, report))
-        package.last().last().insert(std::move(texture));
-    package.last().insert(PKChunkBuilders::EmptyLibrary(Gen_GeometryLibrary, 3));
+        Library(package, Gen_TextureLibrary).insert(std::move(texture));
     for (CMChunk& model : LoadModels(folder, report))
-        package.last().last().insert(std::move(model));
+        Library(package, Gen_GeometryLibrary).insert(std::move(model));
+    Library(package, Gen_HierarchyLibrary).insert(LoadSkeleton(folder));
     PKChunkBuilders::Link(package);
     return package;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "../Package/PKPackage.h"
+#include "RZHierarchy.h"
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -32,11 +33,19 @@ public:
     static Report Rip(const PKPackage& source, const std::string& skeleton, const std::vector<std::string>& models,
                       const std::filesystem::path& folder);
 
+    // The bones that the models hang on, for Gen_HierarchyLibrary.
+    static CMChunk LoadSkeleton(const std::filesystem::path& folder);
     // All textures or models of the folder, each as one chunk for insert(). PKChunkBuilders::Link comes after them.
     static std::vector<CMChunk> LoadTextures(const std::filesystem::path& folder, Report* report = nullptr);
     static std::vector<CMChunk> LoadModels(const std::filesystem::path& folder, Report* report = nullptr);
 
-    // A package of both.
+    // The mesh of a model as a .glb, and back into the model. It is one chunk with its data inside, as
+    // PKChunkBuilders::Take gives it and Replace takes it. Import returns what the surfaces can not show.
+    static std::vector<uint8_t> ExportMesh(const CMChunk& model, const RZHierarchy& skeleton);
+    static std::vector<std::string> ImportMesh(CMChunk& model, const std::vector<uint8_t>& glb, const std::string& path,
+                                               const RZHierarchy& skeleton);
+
+    // A package of all three.
     static PKPackage Build(const std::filesystem::path& folder, uint32_t packageId, const std::string& name,
                            Report* report = nullptr);
 };
