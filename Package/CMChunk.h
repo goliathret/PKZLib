@@ -219,11 +219,11 @@ public:
         }
     }
 
-    void Write(std::ostream& stream, bool isLittleEndian) const
+    void Write(std::ostream& stream, bool littleEndian) const
     {
         std::vector<uint8_t> buf;
         buf.reserve(static_cast<size_t>(SerializedSize()));
-        Write(buf, isLittleEndian);
+        Write(buf, littleEndian);
         stream.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
         if (!stream)
             throw std::runtime_error("Failed writing chunk");
@@ -279,7 +279,7 @@ public:
         }
     }
 
-    static CMChunk Read(std::istream& stream, bool isLittleEndian)
+    static CMChunk Read(std::istream& stream, bool littleEndian)
     {
         std::streampos startPos = stream.tellg();
         if (startPos == std::streampos(-1))
@@ -302,23 +302,23 @@ public:
         }
 
         size_t consumed = 0;
-        CMChunk chunk = Read(buffer.data(), buffer.size(), isLittleEndian, &consumed);
+        CMChunk chunk = Read(buffer.data(), buffer.size(), littleEndian, &consumed);
         chunk.offset = static_cast<uint64_t>(startPos);
 
         stream.seekg(startPos + static_cast<std::streamoff>(consumed));
         return chunk;
     }
 
-    static CMChunk Read(const uint8_t* data, size_t size, bool isLittleEndian, size_t* bytesConsumed = nullptr)
+    static CMChunk Read(const uint8_t* data, size_t size, bool littleEndian, size_t* bytesConsumed = nullptr)
     {
         size_t pos = 0;
-        CMChunk chunk = ReadInternal(data, size, pos, isLittleEndian);
+        CMChunk chunk = ReadInternal(data, size, pos, littleEndian);
         if (bytesConsumed)
             *bytesConsumed = pos;
         return chunk;
     }
 
-    static CMChunk ReadFromFile(const std::filesystem::path& path, bool isLittleEndian = false)
+    static CMChunk ReadFromFile(const std::filesystem::path& path, bool littleEndian = false)
     {
         std::ifstream file;
         std::error_code ignored;
@@ -330,7 +330,7 @@ public:
         try
         {
             size_t size = 0;
-            CMChunk chunk = Read(bytes.data(), bytes.size(), isLittleEndian, &size);
+            CMChunk chunk = Read(bytes.data(), bytes.size(), littleEndian, &size);
             if (size != bytes.size())
                 throw std::runtime_error("There is more than one chunk");
             return chunk;
@@ -360,7 +360,7 @@ private:
 
     static constexpr uint32_t kMaxDepth = 256;
 
-    static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian, uint32_t depth = 0)
+    static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool littleEndian, uint32_t depth = 0)
     {
         if (depth > kMaxDepth)
             throw std::runtime_error("Chunks are nested too deeply");
@@ -368,7 +368,7 @@ private:
             throw std::runtime_error("Failed to read chunk header");
 
         CMChunk chunk;
-        chunk.isLittleEndian = isLittleEndian;
+        chunk.isLittleEndian = littleEndian;
         chunk.offset = pos;
 
         uint32_t rawID = 0;
@@ -379,7 +379,7 @@ private:
         std::memcpy(&hasChildren, data + pos + 6, 2);
         pos += 8;
 
-        if (!isLittleEndian)
+        if (!littleEndian)
         {
             ByteSwap(&rawID, 4);
             ByteSwap(&version, 2);
@@ -400,7 +400,7 @@ private:
             uint64_t len = 0;
             std::memcpy(&len, data + pos, 8);
             pos += 8;
-            if (!isLittleEndian)
+            if (!littleEndian)
                 ByteSwap(&len, 8);
             chunk.length = len;
         }
@@ -411,7 +411,7 @@ private:
             uint32_t len32 = 0;
             std::memcpy(&len32, data + pos, 4);
             pos += 4;
-            if (!isLittleEndian)
+            if (!littleEndian)
                 ByteSwap(&len32, 4);
             chunk.length = len32;
         }
@@ -429,7 +429,7 @@ private:
             while (bytesRead < chunk.length)
             {
                 const size_t childStart = pos;
-                CMChunk child = ReadInternal(data, size, pos, isLittleEndian, depth + 1);
+                CMChunk child = ReadInternal(data, size, pos, littleEndian, depth + 1);
                 const uint64_t childTotal = pos - childStart;
                 bytesRead += childTotal;
                 chunk.children.push_back(std::move(child));
