@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -332,16 +331,13 @@ namespace
             s.erase(0, 4);
         if (s.size() > 7 && s.compare(s.size() - 7, 7, "Library") == 0)
             s.resize(s.size() - 7);
-        for (char& c : s)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s;
+        return pkztool::ToLower(s);
     }
 
     int List(const std::string& path, std::string kind)
     {
         const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
-        for (char& c : kind)
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        kind = pkztool::ToLower(kind);
         if (kind.size() > 1 && kind.back() == 's')
             kind.pop_back();
         int listed = 0;
@@ -384,31 +380,28 @@ namespace
     int ExportTexture(const std::string& path, const std::string& name, const std::string& out)
     {
         const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
-        for (const CMChunkResourceHeader& h : RZTexture::Headers(pkg))
+        const auto header = pkztool::FindTextureHeader(pkg, name);
+        if (!header)
         {
-            if (h.GetName() != name)
-                continue;
-            const RZTexture t = RZTexture::Load(pkg, h);
-            if (out.size() > 4 && out.compare(out.size() - 4, 4, ".bin") == 0)
-            {
-
-                std::vector<uint8_t> raw;
-                CMChunk tmp = CMChunk::Leaf(Texture_Data, RZTexture::kTextureDataVersion, {});
-                tmp.isLittleEndian = gLittleEndian;
-                t.desc.Write(tmp);
-                raw.insert(raw.end(), tmp.data.begin(), tmp.data.end());
-                raw.insert(raw.end(), t.gpuData.begin(), t.gpuData.end());
-                WriteFile(out, raw);
-                std::printf("%s -> %s: %zu raw bytes\n", name.c_str(), out.c_str(), raw.size());
-                return 0;
-            }
-            const std::vector<uint8_t> rgba = t.DecodeLevel0();
-            WriteFile(out, BUPng::EncodeRGBA8(rgba.data(), t.desc.width, t.desc.height));
-            std::printf("%s -> %s: %ux%u %s\n", name.c_str(), out.c_str(), t.desc.width, t.desc.height, t.desc.Format().Name());
+            std::fprintf(stderr, "no texture named %s\n", name.c_str());
+            return 1;
+        }
+        const RZTexture t = RZTexture::Load(pkg, *header);
+        if (pkztool::HasExtension(out, ".bin"))
+        {
+            CMChunk tmp = CMChunk::Leaf(Texture_Data, RZTexture::kTextureDataVersion, {});
+            tmp.isLittleEndian = gLittleEndian;
+            t.desc.Write(tmp);
+            std::vector<uint8_t> raw = tmp.data;
+            raw.insert(raw.end(), t.gpuData.begin(), t.gpuData.end());
+            WriteFile(out, raw);
+            std::printf("%s -> %s: %zu raw bytes\n", name.c_str(), out.c_str(), raw.size());
             return 0;
         }
-        std::fprintf(stderr, "no texture named %s\n", name.c_str());
-        return 1;
+        const std::vector<uint8_t> rgba = t.DecodeLevel0();
+        WriteFile(out, BUPng::EncodeRGBA8(rgba.data(), t.desc.width, t.desc.height));
+        std::printf("%s -> %s: %ux%u %s\n", name.c_str(), out.c_str(), t.desc.width, t.desc.height, t.desc.Format().Name());
+        return 0;
     }
 
     int Retexture(const std::string& in, const std::string& out, int count, char** pairs)
@@ -430,7 +423,7 @@ namespace
             std::printf("%s <- %s: %ux%u %s, %u mips\n", name.c_str(), pairs[k + 1], t.desc.width, t.desc.height,
                         t.desc.Format().Name(), t.desc.mipLevels);
         }
-        const bool compress = out.size() > 4 && out.compare(out.size() - 4, 4, ".pkz") == 0;
+        const bool compress = pkztool::HasExtension(out, ".pkz");
         pkg.WriteToFile(out, compress);
         std::printf("%s: %llu bytes raw%s\n", out.c_str(), static_cast<unsigned long long>(pkg.GetPackageSize()),
                     compress ? ", compressed container" : "");

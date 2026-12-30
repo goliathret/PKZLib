@@ -80,9 +80,8 @@ namespace pkztool
         RZTexture GetTexture(const std::string& path, const std::string& name)
         {
             const PKPackage& package = Get(path);
-            for (const CMChunkResourceHeader& h : RZTexture::Headers(package))
-                if (h.GetName() == name)
-                    return RZTexture::Load(package, h);
+            if (const auto header = FindTextureHeader(package, name))
+                return RZTexture::Load(package, *header);
             throw std::runtime_error("no texture named " + name + " in " + path);
         }
 

@@ -61,9 +61,8 @@ namespace pkztool
 
     inline CMChunkResourceHeader FindTexture(const PKPackage& package, const std::string& name)
     {
-        for (const auto& header : RZTexture::Headers(package))
-            if (header.GetName() == name)
-                return header;
+        if (const auto header = FindTextureHeader(package, name))
+            return *header;
         const std::string problem =
             name.empty() ? "choose the texture to overwrite with --texture" : "no texture named " + name;
         throw std::runtime_error(problem + "; `pkztool unused-textures` lists the free ones");
@@ -105,8 +104,7 @@ namespace pkztool
             options.view = RZModelPicture::DefaultView(package, model);
         RZModelPicture::Apply(package, model, texture, BUImage::Load(picturePath), options);
 
-        const bool compress = out.size() > 4 && out.compare(out.size() - 4, 4, ".pkz") == 0;
-        package.WriteToFile(out, compress || package.wasCompressed, package.ContainerOptions());
+        package.WriteToFile(out, HasExtension(out, ".pkz") || package.wasCompressed, package.ContainerOptions());
         std::printf("%s shows %s, stored in %s\n", modelName.c_str(), picturePath.c_str(), textureName.c_str());
         return 0;
     }
