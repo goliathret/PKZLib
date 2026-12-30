@@ -156,10 +156,7 @@ std::vector<float> GltfFile::ReadValues(uint32_t viewIndex, size_t offset, uint3
                          : componentType == kInt16 || componentType == kUint16 ? 2
                                                                        : 4;
     const BUJson& view = Item("bufferViews", viewIndex);
-    const uint32_t buffer = view["buffer"].AsIndex();
-    if (buffer >= buffers.size())
-        throw std::runtime_error(path + " has an index that is too large in \"buffers\".");
-    const std::vector<uint8_t>& data = buffers[buffer];
+    const std::vector<uint8_t>& data = Buffer(view);
     const size_t begin = Optional(view, "byteOffset", 0) + offset;
     const size_t stride = Optional(view, "byteStride", width * componentCount);
     if (count && (begin > data.size() || stride > data.size() || stride < width * componentCount ||
@@ -194,42 +191,68 @@ std::vector<float> GltfFile::ReadValues(uint32_t viewIndex, size_t offset, uint3
     return values;
 }
 
+const std::vector<uint8_t>& GltfFile::Buffer(const BUJson& view) const
+{
+    const uint32_t buffer = view["buffer"].AsIndex();
+    if (buffer >= buffers.size())
+        throw std::runtime_error(path + " has an index that is too large in \"buffers\".");
+    return buffers[buffer];
+}
+
+std::vector<uint8_t> GltfFile::Bytes(uint32_t viewIndex) const
+{
+    const BUJson& view = Item("bufferViews", viewIndex);
+    const std::vector<uint8_t>& data = Buffer(view);
+    const size_t begin = Optional(view, "byteOffset", 0), size = view["byteLength"].AsIndex();
+    if (begin > data.size() || size > data.size() - begin)
+        throw std::runtime_error(path + " is cut off.");
+    return {data.data() + begin, data.data() + begin + size};
+}
+
 void GltfFile::ReadBuffers(std::vector<uint8_t> embedded)
 {
     for (const BUJson& buffer : List("buffers"))
     {
         const BUJson* uri = buffer.Find("uri");
-        if (!uri)
-        {
-            buffers.push_back(std::move(embedded));
-            continue;
-        }
-        const std::string& text = uri->AsString();
-        const std::string marker = ";base64,";
-        if (text.compare(0, 5, "data:") == 0)
-        {
-            const size_t at = text.find(marker);
-            if (at == std::string::npos)
-                throw std::runtime_error(path + " has data in an unknown form.");
-            buffers.push_back(FromBase64(text.substr(at + marker.size())));
-            continue;
-        }
-        std::string name;
-        for (size_t i = 0; i < text.size(); ++i)
-        {
-            if (text[i] == '%' && i + 2 < text.size())
-            {
-                name += char(std::strtoul(text.substr(i + 1, 2).c_str(), nullptr, 16));
-                i += 2;
-            }
-            else
-                name += text[i];
-        }
-        if (name.find_first_of("/\\:") != std::string::npos)
-            throw std::runtime_error(path + " needs a file in another folder: " + name);
-        buffers.push_back(
-            ReadFile((std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(name)).u8string()));
+        buffers.push_back(uri ? ReadUri(uri->AsString()) : std::move(embedded));
     }
+}
+
+std::vector<uint8_t> GltfFile::ReadUri(const std::string& uri) const
+{
+    const std::string marker = ";base64,";
+    if (uri.compare(0, 5, "data:") == 0)
+    {
+        const size_t at = uri.find(marker);
+        if (at == std::string::npos)
+            throw std::runtime_error(path + " has data in an unknown form.");
+        return FromBase64(uri.substr(at + marker.size()));
+    }
+    std::string name;
+    for (size_t i = 0; i < uri.size(); ++i)
+    {
+        if (uri[i] == '%' && i + 2 < uri.size())
+        {
+            name += char(std::strtoul(uri.substr(i + 1, 2).c_str(), nullptr, 16));
+            i += 2;
+        }
+        else
+            name += uri[i];
+    }
+    std::replace(name.begin(), name.end(), '\\', '/');
+    const std::string outside = path + " needs a file in another folder: " + name;
+    if (name.compare(0, 1, "/") == 0 || name.find(':') != std::string::npos ||
+        ("/" + name + "/").find("/../") != std::string::npos)
+        throw std::runtime_error(outside);
+    namespace fs = std::filesystem;
+    std::error_code error;
+    const fs::path folder = fs::canonical(fs::absolute(fs::u8path(path)).parent_path(), error);
+    if (error)
+        throw std::runtime_error("cannot open " + name);
+    const fs::path place = fs::weakly_canonical(folder / fs::u8path(name), error);
+    if (error || std::mismatch(folder.begin(), folder.end(), place.begin(), place.end()).first != folder.end())
+        throw std::runtime_error(outside);
+    return ReadFile(place.u8string());
 }
 
 std::vector<uint8_t> GltfFile::FromBase64(const std::string& text) const
