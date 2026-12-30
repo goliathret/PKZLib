@@ -35,9 +35,18 @@ inline std::pair<size_t, size_t> WritePackage(const std::string& path, const PKP
     const auto out = std::filesystem::u8path(path);
     if (out.extension() == ".pkz")
         bytes = BUCompress::Compress(bytes, BUCompress::Options());
-    std::ofstream file(out, std::ios::binary);
+    auto part = out;
+    part += ".part";
+    std::ofstream file(part, std::ios::binary);
     file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!file.flush())
+    file.close();
+    std::error_code error;
+    if (file)
+        std::filesystem::rename(part, out, error);
+    if (!file || error)
+    {
+        std::filesystem::remove(part, error);
         throw std::runtime_error("cannot write " + path);
+    }
     return {size, bytes.size()};
 }
