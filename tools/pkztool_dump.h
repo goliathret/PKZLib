@@ -170,8 +170,8 @@ namespace pkztool
             if (!w.refs.empty())
             {
                 std::printf("   refs:");
-                for (const auto& r : w.refs)
-                    std::printf(" [%u] %s", r.first, NameOf(names, r.second).c_str());
+                for (const ResourceReference& r : w.refs)
+                    std::printf(" [%u] %s", r.type, NameOf(names, r.crc).c_str());
                 std::printf("\n");
             }
         }

@@ -9,6 +9,7 @@
 #include "../Package/CMChunk.h"
 #include "../Package/PKPackage.h"
 #include "ResourceHeader.h"
+#include "ResourceReferences.h"
 
 class RZHudWindow
 {
@@ -53,7 +54,7 @@ public:
     std::string name;
     uint32_t nameCRC = 0;
     std::vector<Layout> layouts;
-    std::vector<std::pair<uint32_t, uint32_t>> refs;
+    std::vector<ResourceReference> refs;
 
     static RZHudWindow Parse(const CMChunk& resource)
     {
@@ -109,11 +110,7 @@ public:
         {
             size_t off = 0;
             while (off + 8 <= r->data.size())
-            {
-                const uint32_t type = r->Read<uint32_t>(off);
-                const uint32_t crc = r->Read<uint32_t>(off);
-                w.refs.emplace_back(type, crc);
-            }
+                w.refs.push_back({r->Read<uint32_t>(off), r->Read<uint32_t>(off)});
         }
         return w;
     }
@@ -170,7 +167,7 @@ public:
         {
             CMChunk r = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
             r.isLittleEndian = littleEndian;
-            for (const auto& p : refs) { r.Append<uint32_t>(p.first); r.Append<uint32_t>(p.second); }
+            for (const ResourceReference& p : refs) { r.Append<uint32_t>(p.type); r.Append<uint32_t>(p.crc); }
             res.AddChild(std::move(r));
         }
         return res;
@@ -220,7 +217,7 @@ public:
             l.quad.textureCRC = textureCRC;
             DefaultQuad(l.quad);
         }
-        refs.emplace_back(4u, textureCRC);
+        refs.push_back({kCMResourceType_Texture, textureCRC});
     }
 
     void SetText(uint32_t styleCRC, uint32_t stringCRC, uint32_t textFlags, uint32_t alignH, uint32_t alignV)
@@ -234,7 +231,7 @@ public:
             l.text.alignH = alignH;
             l.text.alignV = alignV;
         }
-        refs.emplace_back(25u, styleCRC);
+        refs.push_back({kCMResourceType_TextStyle, styleCRC});
     }
 
     static CMChunk BuildLibrary(const std::vector<RZHudWindow>& windows, bool littleEndian = false)
