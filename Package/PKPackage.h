@@ -3,42 +3,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <istream>
-#include <sstream>
 #include <stdexcept>
-#include <streambuf>
 #include <string>
 #include <vector>
 #include <utility>
 
 #include "../BaseUtils/BUDecompress.h"
 #include "CMChunk.h"
-
-class PKMemoryStreamBuf : public std::streambuf
-{
-public:
-    PKMemoryStreamBuf(const uint8_t* data, size_t size)
-    {
-        char* begin = const_cast<char*>(reinterpret_cast<const char*>(data));
-        setg(begin, begin, begin + size);
-    }
-
-protected:
-    pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode) override
-    {
-        char* base = eback();
-        char* cur = dir == std::ios_base::beg ? base : dir == std::ios_base::cur ? gptr() : egptr();
-        char* target = cur + off;
-        if (target < base || target > egptr())
-            return pos_type(off_type(-1));
-        setg(base, target, egptr());
-        return pos_type(target - base);
-    }
-    pos_type seekpos(pos_type pos, std::ios_base::openmode mode) override
-    {
-        return seekoff(off_type(pos), std::ios_base::beg, mode);
-    }
-};
 
 class PKPackage
 {
@@ -271,32 +242,32 @@ public:
     }
 
 private:
+    static constexpr size_t kChunkHeaderSize = 12;
+    static constexpr uint32_t kResourceHeaderSize = 88;
+    static constexpr uint32_t kDdsMagic = 0x20534444;
+
     void ParseChunks(const uint8_t* data, size_t size)
     {
         rootChunks.clear();
         tailBytes.clear();
         warnings.clear();
-        PKMemoryStreamBuf buf(data, size);
-        std::istream stream(&buf);
         size_t pos = 0;
         while (pos < size)
         {
-
-            if (size - pos < 12 || IsZeroRun(data + pos, std::min<size_t>(12, size - pos)))
+            if (size - pos < kChunkHeaderSize || IsZeroRun(data + pos, kChunkHeaderSize))
             {
                 tailBytes.assign(data + pos, data + size);
                 break;
             }
-            stream.seekg(static_cast<std::streamoff>(pos));
             CMChunk chunk;
-            if (RecoverLegacyPCTexturePost(data, size, pos, stream, chunk))
+            if (RecoverLegacyPCTexturePost(data, size, pos, chunk))
                 warnings.push_back("Recovered a malformed texture container length at " +
                                    std::to_string(pos));
             else
             {
                 const uint32_t id = BUDecompress::ReadU32(data + pos, !isLittleEndian);
                 const bool wide = (id >> 24) == 0x80;
-                const size_t headerSize = wide ? 16 : 12;
+                const size_t headerSize = wide ? kChunkHeaderSize + 4 : kChunkHeaderSize;
                 if (size - pos < headerSize)
                     throw std::runtime_error("Truncated chunk header at file offset " + std::to_string(pos));
                 const uint64_t length = wide ? BUDecompress::ReadU64(data + pos + 8, !isLittleEndian)
@@ -304,42 +275,42 @@ private:
                 if (length > size - pos - headerSize)
                     throw std::runtime_error("Chunk at file offset " + std::to_string(pos) +
                                              " extends beyond the end of the file");
-                chunk = CMChunk::Read(stream, isLittleEndian);
+                chunk = CMChunk::Read(data + pos, size - pos, isLittleEndian);
+                chunk.offset = pos;
             }
             pos += static_cast<size_t>(chunk.HeaderSize() + chunk.length);
             rootChunks.push_back(std::move(chunk));
         }
     }
 
-    bool RecoverLegacyPCTexturePost(const uint8_t* data, size_t size, size_t pos, std::istream& stream,
-                            CMChunk& result)
+    bool RecoverLegacyPCTexturePost(const uint8_t* data, size_t size, size_t pos, CMChunk& result)
     {
-        if (!isLittleEndian || size - pos < 24 ||
+        if (!isLittleEndian || size - pos < 2 * kChunkHeaderSize ||
             BUDecompress::ReadU32(data + pos, false) != Gen_PostLoadData ||
             BUDecompress::ReadU32(data + pos + 4, false) >> 16 != 1)
             return false;
         const uint32_t declared = BUDecompress::ReadU32(data + pos + 8, false);
-        if (declared <= size - pos - 12)
+        if (declared <= size - pos - kChunkHeaderSize)
             return false;
-        const size_t header = pos + 12;
+        const size_t header = pos + kChunkHeaderSize;
         if (BUDecompress::ReadU32(data + header, false) != GenSub_ResourceHeader ||
             BUDecompress::ReadU32(data + header + 4, false) != 3 ||
-            BUDecompress::ReadU32(data + header + 8, false) != 88 || size - header < 112)
+            BUDecompress::ReadU32(data + header + 8, false) != kResourceHeaderSize ||
+            size - header < 2 * kChunkHeaderSize + kResourceHeaderSize)
             return false;
-        const size_t texture = header + 100;
+        const size_t texture = header + kChunkHeaderSize + kResourceHeaderSize;
         if (BUDecompress::ReadU32(data + texture, false) != Texture_Data ||
             BUDecompress::ReadU32(data + texture + 4, false) != 5)
             return false;
         const uint32_t length = BUDecompress::ReadU32(data + texture + 8, false);
-        if (length < 156 || length > size - texture - 12 ||
-            BUDecompress::ReadU32(data + texture + 12 + 28, false) != 0x20534444)
+        if (length < 156 || length > size - texture - kChunkHeaderSize ||
+            BUDecompress::ReadU32(data + texture + kChunkHeaderSize + 28, false) != kDdsMagic)
             return false;
         result = CMChunk::Container(Gen_PostLoadData, uint16_t(BUDecompress::ReadU32(data + pos + 4, false)));
         result.isLittleEndian = true;
         result.offset = pos;
-        stream.seekg(static_cast<std::streamoff>(header));
-        result.AddChild(CMChunk::Read(stream, true));
-        result.AddChild(CMChunk::Read(stream, true));
+        for (const size_t at : {header, texture})
+            result.AddChild(CMChunk::Read(data + at, size - at, true)).offset = at;
         result.ComputeLength();
         return true;
     }
