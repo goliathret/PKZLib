@@ -1,5 +1,3 @@
-// Packages that are put together from files: do they look like those of the game, and does everything come back?
-
 #include "BaseUtils/BUPng.h"
 #include "Resource/RZBinaryData.h"
 #include "Resource/RZTexture.h"
@@ -50,7 +48,6 @@ static PKPackage Again(const PKPackage& package)
     return read;
 }
 
-// The place of each library in the packages of the game
 static void Order()
 {
     PKPackage pak;
@@ -62,7 +59,7 @@ static void Order()
     Library(pak, Gen_BinaryDataLibrary).insert(RZBinaryData{"One", {1}}.Build());
     Library(pak, Gen_TextureLibrary).insert(texture);
     Link(pak);
-    Library(pak, Gen_HAnimLibrary); // now there is data behind the libraries
+    Library(pak, Gen_HAnimLibrary);
     Library(pak, Gen_LogicLibrary);
     Check(pak.last().children.size() == always + 5 + 2, "Library() makes each library once");
     const std::vector<CMChunk>& chunks = pak.last().children;
@@ -109,13 +106,11 @@ static void Binary()
         Check(header.GetPostLoadDataCRC() == RZTexture::PostLoadCRC(bytes.data, false), "the CRC of the data");
         Check(read.FindRootAtOffset(header.GetDataOffset()) == data, "the place of the data");
     }
-    // The bytes of the game: WoDNodeScale of WebOfSkills
     const CMChunk known = RZBinaryData{"WoDNodeScale", std::vector<uint8_t>(72)}.Build();
     Check(CMChunkResourceHeader(*known.FindChild(GenSub_ResourceHeader)).GetCRC() == 0x35DBED57, "the CRC of a name");
     Check(known.children[1].SerializedSize() == 28 && known.children[1].FindDescendant(BinaryData_Info)->data.back() == 72,
           "the size in the record");
 
-    // Somebody puts other data into the chunk, and leaves the size as it was
     for (CMChunk* data : read.last().FindChildren(Gen_PostLoadData))
         if (CMChunk* bytes = data->FindChild(BinaryData_Data); bytes->data.size() == 8)
             bytes->SetData(Noise(100));
@@ -216,7 +211,6 @@ static std::vector<uint8_t> Written(const CMChunk& chunk)
     return bytes;
 }
 
-// Other content in the place of a resource, or of a part of one
 static void Swapped()
 {
     PKPackage pak;
@@ -242,12 +236,10 @@ static void Swapped()
     Check(RZTexture::Load(pak, header).desc.width == 128, "the new content");
     Check(Written(Take(pak, kCMResourceType_Texture, "Two")) == two, "the other resources stay");
 
-    // The same back gives the same file
     const std::vector<uint8_t> before = pak.Serialize();
     Replace(pak, resource(Gen_TextureLibrary, 1), Take(pak, kCMResourceType_Texture, "Two"));
     Check(pak.Serialize() == before, "the same content");
 
-    // A part of the data
     CMChunk* data = pak.last().FindChildren(Gen_PostLoadData).back();
     Replace(pak, *data->FindChild(BinaryData_Data), CMChunk::Leaf(BinaryData_Data, 2, Noise(400)));
     pak = Again(pak);
@@ -261,7 +253,6 @@ static void Swapped()
               sum == CMChunkResourceHeader(*resource(Gen_BinaryDataLibrary, 0).FindChild(GenSub_ResourceHeader))
                          .GetPostLoadDataCRC(), "both checksums");
 
-    // One of any size, which is filled up
     for (const size_t size : {397, 0, 1, 12})
     {
         data = pak.last().FindChildren(Gen_PostLoadData).back();
@@ -273,7 +264,6 @@ static void Swapped()
     data = pak.last().FindChildren(Gen_PostLoadData).back();
     Replace(pak, *data->FindChild(BinaryData_Data), CMChunk::Leaf(BinaryData_Data, 2, Noise(400)));
 
-    // A part of the record
     const CMChunk& note = resource(Gen_BinaryDataLibrary, 0);
     CMChunk info = CMChunk::Leaf(BinaryData_Info, 2, {});
     info.Append<uint32_t>(399);
@@ -299,7 +289,6 @@ static void Swapped()
     little.isLittleEndian = true;
     rejects(*data->FindChild(BinaryData_Data), little, "a chunk of a PC");
 
-    // Packages with a mistake: the data of a resource is a library, or belongs to nobody, or to two
     const auto damaged = [&](const auto& change, const std::string& what)
     {
         PKPackage bad;
@@ -338,7 +327,6 @@ static void Swapped()
     high.last().insert(CMChunk::Container(Gen_TextureHiMips, 1));
     Reject([&] { Link(high); }, "a package that can't move");
 
-    // The list of a library that stands in front, and a mistake somewhere else
     PKPackage listed;
     listed.insert(PackageRoot(0, "Listed"));
     Preload(Library(listed, Gen_TextureLibrary), 1);

@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <vector>
 
-// Xbox 360 texture layout and codecs, on ReXGlue and libsquish (XenosTexture.cpp).
 namespace XenosTexture
 {
 

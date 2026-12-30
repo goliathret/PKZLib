@@ -57,7 +57,6 @@ static void Scripts()
     Link(pak);
     Check(pak.Serialize() == first);
 
-    // The game finds the data by the place in the file
     PKPackage read;
     read.ReadFromMemoryAutoEndian(first);
     Check(read.Serialize() == first);
@@ -71,7 +70,6 @@ static void Scripts()
     Check(Written(take(read, crc)) == Written(one));
     Reject([&] { take(read, "Tw"); });
 
-    // The data keeps its order, even if that is not the one of the resources
     PKPackage turned = read;
     std::swap(turned.last().FindChild(Gen_TextureLibrary)->children[1],
               turned.last().FindChild(Gen_TextureLibrary)->children[2]);
@@ -79,7 +77,6 @@ static void Scripts()
     Link(turned);
     Check(turned.Serialize() == before);
 
-    // One more in a package that is there already
     read.last().FindChild(Gen_TextureLibrary)->insert(three);
     Reject([&] { take(read, "Nothing"); });
     Link(read);
@@ -91,19 +88,17 @@ static void Scripts()
     Check(Written(take(more, "One")) == Written(one) && Written(take(more, "Two")) == Written(two) &&
           Written(take(more, "Three")) == Written(three));
 
-    // Some packages of the game have another count. It stays, if nobody changes the library
     CMChunk& info = *more.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info);
     info.data[3] = 9;
     Link(more);
     Check(more.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info)->data[3] == 9);
 
-    // Lengths that somebody has worked out before, and libraries of the same size that move
     PKPackage early;
     early.insert(PackageRoot(9, "Script"));
     const size_t font = early.last().children.size();
     early.last().insert(EmptyLibrary(Gen_FontLibrary, 1));
     early.last().insert(EmptyLibrary(Gen_TextureLibrary, 2)).insert(one);
-    early.last().last().children.back().children.pop_back(); // without data
+    early.last().last().children.back().children.pop_back();
     early.last().insert(EmptyLibrary(Gen_HUDLibrary, 1));
     early.last().children[font + 1].insert(two);
     early.ComputeLengths();
@@ -114,7 +109,6 @@ static void Scripts()
     Link(early);
     Check(Written(take(early, "Two")) == Written(two));
 
-    // A resource that is changed for another one or goes away takes its data along
     PKPackage other;
     other.ReadFromMemoryAutoEndian(first);
     CMChunk* textures = other.last().FindChild(Gen_TextureLibrary);
@@ -125,7 +119,6 @@ static void Scripts()
     Link(other);
     Check(other.last().FindChildren(Gen_PostLoadData).size() == 1 && Written(take(other, "One")) == Written(one));
 
-    // What can not be put together is said, and stays as it was
     const auto fails = [&](const auto& change)
     {
         PKPackage wrong;
@@ -140,7 +133,7 @@ static void Scripts()
     fails([&](CMChunk& root) { root.children.pop_back(); });
     fails([&](CMChunk& root)
     {
-        CMChunk foreign = Resource("Uno", {1, 2, 3}); // the place of another one
+        CMChunk foreign = Resource("Uno", {1, 2, 3});
         foreign.children.pop_back();
         CMChunkResourceHeader::SetDataOffset(*foreign.FindChild(GenSub_ResourceHeader), root.last().offset);
         root.FindChild(Gen_TextureLibrary)->insert(foreign);
@@ -161,7 +154,6 @@ static void Scripts()
     Link(twice);
     Reject([&] { take(twice, "One"); });
 
-    // A chunk in a file
     const auto path = std::filesystem::temp_directory_path() / "pkzlib_insert_test.chunk";
     CMChunk little = CMChunk::Leaf(Texture_Data, 7, {});
     little.isLittleEndian = true;

@@ -1,9 +1,4 @@
 #pragma once
-//
-// Lightweight field-schema loader for Goliath chunk dumps.
-// Reads the goliathChunks XML format (see schemas/SD-PC.xml).
-// Used by pkztool:  pkztool --le -g SD-PC fields package.pak
-//
 
 #include <algorithm>
 #include <cctype>
@@ -74,10 +69,6 @@ struct SchemaSet
     }
 };
 
-// ---------------------------------------------------------------------------
-// Tiny attribute / tag helpers (no external XML library)
-// ---------------------------------------------------------------------------
-
 inline std::string Attr(const std::string& tag, const char* key)
 {
     std::string needle = std::string(key) + "=\"";
@@ -110,7 +101,6 @@ inline FieldType ParseType(const std::string& t, int& countOut)
     if (t == "cstring") return FieldType::CString;
     if (t == "bytes") return FieldType::Bytes;
     if (t == "char") return FieldType::CharN;
-    // f32[4], u32[7], char[64], u8[7] ...
     auto lb = t.find('[');
     auto rb = t.find(']');
     if (lb != std::string::npos && rb != std::string::npos && rb > lb)
@@ -142,10 +132,6 @@ inline int ElemSize(FieldType t, int typeCount)
     }
 }
 
-// ---------------------------------------------------------------------------
-// Load goliathChunks XML
-// ---------------------------------------------------------------------------
-
 inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string& error)
 {
     std::ifstream in(path, std::ios::binary);
@@ -156,11 +142,9 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
     }
     std::string xml((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
-    // root attrs
     auto rootPos = xml.find("<goliathChunks");
     if (rootPos == std::string::npos)
     {
-        // also accept <pkz-fields> name-only (no field body required)
         rootPos = xml.find("<pkz-fields");
         if (rootPos == std::string::npos)
         {
@@ -177,7 +161,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
     if (!endian.empty())
         out.endian = endian;
 
-    // ---- enums ----
     size_t pos = 0;
     while (true)
     {
@@ -209,7 +192,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
         pos = close + 7;
     }
 
-    // ---- flagSets (store bit names by mask) ----
     pos = 0;
     while (true)
     {
@@ -237,7 +219,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
             out.flagSets[fname][mask] = Attr(btag, "name");
             bp = b1 + 1;
         }
-        // also <value value= name=>
         bp = 0;
         while (true)
         {
@@ -255,7 +236,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
         pos = close + 10;
     }
 
-    // ---- chunks ----
     pos = 0;
     while (true)
     {
@@ -270,7 +250,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
         std::string ver = Attr(ctag, "version");
         if (!ver.empty())
         {
-            // "3" or "3,5"
             std::stringstream ss(ver);
             std::string part;
             while (std::getline(ss, part, ','))
@@ -306,7 +285,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
                 f.enumName = Attr(ftag, "enum");
                 f.flagsName = Attr(ftag, "flags");
                 f.ifCond = Attr(ftag, "if");
-                // skip struct= / pointsTo= fields for now (too dynamic)
                 if (Attr(ftag, "struct").empty() && Attr(ftag, "pointsTo").empty())
                     cs.fields.push_back(std::move(f));
                 fp = f1 + 1;
@@ -330,7 +308,6 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
     return true;
 }
 
-// Resolve -g name to a schema file path relative to the executable / cwd / schemas/
 inline std::string ResolveGameSchema(const std::string& game)
 {
     std::string key = game;
@@ -348,7 +325,6 @@ inline std::string ResolveGameSchema(const std::string& game)
     else
         file = game + ".xml";  // allow arbitrary -g Foo -> schemas/Foo.xml
 
-    // search order
     const char* prefixes[] = {
         "schemas/",
         "../schemas/",
@@ -364,10 +340,6 @@ inline std::string ResolveGameSchema(const std::string& game)
     }
     return std::string("schemas/") + file;  // default (will fail load with clear error)
 }
-
-// ---------------------------------------------------------------------------
-// Binary reader helpers
-// ---------------------------------------------------------------------------
 
 struct Cursor
 {
@@ -456,7 +428,6 @@ inline std::string FormatFlags(const SchemaSet& schema, const std::string& flags
         return {};
     std::string out;
     uint32_t left = v;
-    // exact value first
     auto exact = it->second.find(v);
     if (exact != it->second.end() && exact->first == v && exact->first != 0)
         return exact->second;
@@ -464,7 +435,6 @@ inline std::string FormatFlags(const SchemaSet& schema, const std::string& flags
     {
         if (kv.first == 0)
             continue;
-        // treat as bit mask if power-of-two-ish or exact match on bits
         if ((v & kv.first) == kv.first)
         {
             if (!out.empty())
@@ -507,7 +477,6 @@ inline bool EvalIf(const std::string& cond, const std::map<std::string, uint32_t
 {
     if (cond.empty())
         return true;
-    // flags&0x1
     auto amp = cond.find('&');
     if (amp != std::string::npos)
     {
@@ -529,7 +498,6 @@ inline bool EvalIf(const std::string& cond, const std::map<std::string, uint32_t
     return true;
 }
 
-// Decode and print one leaf chunk's fields
 inline void DumpFields(const CMChunk& chunk, const SchemaSet& schema, int indent)
 {
     const ChunkSchema* cs = schema.Find(chunk.GetMaskedID());
@@ -552,7 +520,6 @@ inline void DumpFields(const CMChunk& chunk, const SchemaSet& schema, int indent
         if (!EvalIf(f.ifCond, ctx))
             continue;
 
-        // absolute offset support
         if (f.offset != "next" && !f.offset.empty())
         {
             size_t abs = static_cast<size_t>(ParseU32(f.offset));
@@ -646,7 +613,6 @@ inline void DumpFields(const CMChunk& chunk, const SchemaSet& schema, int indent
             }
             case FieldType::F32:
             {
-                // typeCount may be >1 for f32[3] as a single logical field
                 if (f.typeCount > 1 && count == 1)
                 {
                     std::printf("[");
@@ -699,7 +665,6 @@ inline void DumpFields(const CMChunk& chunk, const SchemaSet& schema, int indent
     }
 }
 
-// Walk package and print named tree + fields for leaves
 inline void DumpTree(const CMChunk& chunk, const SchemaSet& schema, int depth, int maxDepth,
                      const std::string& filter)
 {
@@ -708,7 +673,6 @@ inline void DumpTree(const CMChunk& chunk, const SchemaSet& schema, int depth, i
 
     const std::string pad(static_cast<size_t>(depth) * 2, ' ');
     std::string name = schema.ChunkName(chunk.GetMaskedID());
-    // fallback to built-in enum name
     if (name.size() > 2 && name[0] == '0' && name[1] == 'x')
         name = ToString(chunk.GetIDToEnum());
 

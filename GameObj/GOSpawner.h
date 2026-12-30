@@ -4,7 +4,6 @@
 
 namespace GOEncounter
 {
-    // EOT Spawner v6 has five independently addressed EventBlock arrays.
     struct Spawner
     {
         static constexpr uint32_t ClassId = 0x32018E95;
@@ -19,8 +18,6 @@ namespace GOEncounter
         uint32_t field40 = 1, field44 = 1, field48 = 0, animationMode = 0, replaceActive = 0;
         std::vector<Event> onMessage4986C308, onMessage6AD3BAEC;
 
-        // Xbox 0x880C4910 calls 0x880C3310, 0x880C37C8 and 0x880C3CF0.
-        // The first ID uses object type 0x102. Both other IDs use type 21.
         struct ChildResources
         {
             uint32_t prototype, resourceA, resourceB;
@@ -74,7 +71,6 @@ namespace GOEncounter
             uint32_t target, object18, object34, object38;
         };
 
-        // Xbox 0x880C4A70. Keep resource IDs until the host resolves handles.
         SpawnObjects Resolve(const ArenaRuntime::Spawn& request) const
         {
             return {target == UINT32_MAX ? request.arena10 : target, object18,
@@ -142,7 +138,6 @@ namespace GOEncounter
         }
     };
 
-    // Xbox 0x880C5AC0. The host owns child handles and the posted message queue.
     class SpawnerRuntime
     {
     public:
@@ -164,7 +159,6 @@ namespace GOEncounter
         bool Active() const { return active; }
         bool Prepared() const { return prepared; }
 
-        // Query 0x61A7752F. The child query 0x1CD23490 defaults to true.
         bool CanRespawn(const Host& host) const
         {
             return child != UINT32_MAX && active && (host.IsKilled(child) || host.ChildAllowsRespawn(child));
@@ -178,8 +172,6 @@ namespace GOEncounter
             SpawnChild(request, host);
         }
 
-        // The host delivers posted self messages later through DeliverSelf.
-        // Share one FrameQueue among all spawners on the same game clock.
         struct FrameQueue
         {
             uint64_t last = 0;
@@ -194,8 +186,6 @@ namespace GOEncounter
         struct ActionHost : Host
         {
             virtual float RandomDelay() = 0;
-            // 0x880C53B8 and deeot Spawner::IsOffCamera. True when a unit
-            // sphere at this spawner is outside the controlled camera frustum.
             virtual bool PositionAllowsSpawn() const = 0;
             virtual uint32_t DefaultTarget() const = 0;
             virtual void PostSelf(uint32_t message) = 0;
@@ -212,7 +202,6 @@ namespace GOEncounter
         static constexpr uint32_t PrepareSelf = 0x0D1B272A;
         State CurrentState() const { return state; }
 
-        // Xbox 0x880C5488. Invoke at the state transition boundary.
         bool HandleAction(const Event& event, uint64_t frame, FrameQueue& queue, ActionHost& host)
         {
             using GOTrigger::Action;
@@ -229,7 +218,6 @@ namespace GOEncounter
                     return true;
                 if (data.replaceActive && active)
                     ClearChild();
-                // +0C takes precedence over the random delay for normal starts.
                 if (prepare)
                     next = data.field48 ? State::DelayPrepare : State::WaitPrepare;
                 else
@@ -256,7 +244,6 @@ namespace GOEncounter
             case Action::PlayEnemyMatAnimFX:
             case Action::StopEnemyMatAnimFX:
             case Action::GoToPatrolPoint:
-                // 0x3786C39D passes the original event and returns the child's result.
                 return child != UINT32_MAX && !host.IsKilled(child) && host.ForwardAction(child, event);
             default: return false;
             }
@@ -291,7 +278,6 @@ namespace GOEncounter
                 }
                 break;
             case State::WaitPrepare:
-                // Unlike state 1, callback 0x880C4848 does not request an exit.
                 if (frame > reserved)
                     host.PostSelf(PrepareSelf);
                 break;
@@ -321,7 +307,6 @@ namespace GOEncounter
             case ArenaRuntime::ResetSpawner:
                 ClearChild();
                 owner = UINT32_MAX;
-                // 0x880C4428 resets the frame and destination, not the current state.
                 reserved = 0;
                 next = State::WaitSpawn;
                 break;

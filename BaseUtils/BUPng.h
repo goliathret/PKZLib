@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <vector>
 
-// PNG / BMP <-> RGBA8, on stb (BUPng.cpp).
 namespace BUPng
 {
     struct Image

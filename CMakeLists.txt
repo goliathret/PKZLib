@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(PKZLib LANGUAGES C CXX)
 
-# Resource processing stays in the library; consumers do not need rendering dependencies.
 option(PKZLIB_BUILD_TOOLS "Build the pkztool command-line utility" ON)
 option(PKZLIB_BUILD_TESTS "Build the header compile / round-trip self-test" ON)
 
@@ -9,7 +8,6 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/contrib/zlib/CMakeLists.txt")
     message(FATAL_ERROR "contrib/zlib is empty: run `git submodule update --init` in PKZLib")
 endif()
 
-# A project around this one can have added it already.
 if(NOT TARGET zlibstatic)
     set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
     set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
@@ -20,7 +18,6 @@ if(NOT TARGET zlibstatic)
     add_subdirectory(contrib/zlib EXCLUDE_FROM_ALL)
 endif()
 
-# Texture code on the thirdparty/textures submodules (ReXGlue, libsquish, stb), kept private to this library.
 set(PKZLIB_TEXTURES "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/textures")
 if(NOT EXISTS "${PKZLIB_TEXTURES}/rexglue/CMakeLists.txt")
     message(FATAL_ERROR "thirdparty/textures is empty: run `git submodule update --init` in PKZLib")
@@ -92,7 +89,7 @@ add_library(pkzlib INTERFACE)
 target_include_directories(pkzlib INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/contrib/zlib"
-    "${CMAKE_CURRENT_BINARY_DIR}/contrib/zlib")   # zconf.h is generated here
+    "${CMAKE_CURRENT_BINARY_DIR}/contrib/zlib")
 target_link_libraries(pkzlib INTERFACE zlibstatic pkzlib_textures pkzlib_animation pkzlib_resources)
 target_compile_features(pkzlib INTERFACE cxx_std_17)
 if(WIN32)

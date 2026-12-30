@@ -6,7 +6,6 @@
 #include <string>
 #include <vector>
 
-// Files of glTF 2.0, for the scenes with animations and those with models.
 namespace pkzlib::gltf
 {
 enum Component : uint32_t
@@ -25,7 +24,6 @@ void WriteAll(const std::string& path, const void* data, size_t size);
 class Writer
 {
 public:
-    // What a view is for: data of the vertices, or triangles.
     static constexpr uint32_t kNothing = 0, kVertices = 34962, kTriangles = 34963;
 
     template <class T>
@@ -66,7 +64,6 @@ public:
         return static_cast<uint32_t>(accessors.Items().size() - 1);
     }
 
-    // Puts the numbers beside the description, as a .glb.
     std::vector<uint8_t> Finish(BUJson json);
 
     std::vector<uint8_t> bytes;
@@ -76,7 +73,6 @@ public:
 class GltfFile
 {
 public:
-    // Takes .glb and .gltf. The path is for messages, and for files that stand beside this one.
     GltfFile(const std::vector<uint8_t>& file, const std::string& path);
 
     const BUJson* Find(const char* name) const { return json.Find(name); }
@@ -94,14 +90,12 @@ public:
         return list[index];
     }
 
-    // All values of an accessor, in groups of `parts`.
     std::vector<float> Floats(uint32_t index, uint32_t parts) const;
 
 protected:
     std::string path;
 
 private:
-    // Values that stand one after another, from a place in a view.
     std::vector<float> ReadValues(uint32_t view, size_t offset, uint32_t component, size_t count, uint32_t parts,
                                   bool isPart) const;
     void CheckExtensions() const;
@@ -110,6 +104,6 @@ private:
 
     BUJson json;
     std::vector<std::vector<uint8_t>> buffers;
-    mutable size_t empty = 0; // values that are not in the file, as they are all zero
+    mutable size_t empty = 0;
 };
 } // namespace pkzlib::gltf

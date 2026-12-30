@@ -138,7 +138,6 @@ public:
         return sum;
     }
 
-    // One mesh index range as it was before HideMaterial collapsed it.
     struct IndexRange
     {
         uint32_t lodIndex = 0;
@@ -182,7 +181,6 @@ public:
         return hidden;
     }
 
-    // Puts back the index ranges and post-load CRC that HideMaterial replaced.
     static void UnhideMaterial(PKPackage& pkg, const CMChunkResourceHeader& header, const HiddenMaterial& hidden)
     {
         EditTarget target = FindEditTarget(pkg, header);
@@ -292,7 +290,7 @@ private:
     {
         CMChunk* libraryHeader = nullptr;
         CMChunk* postHeader = nullptr;
-        std::vector<std::pair<CMChunk*, CMChunk*>> lods; // descriptors, buffers
+        std::vector<std::pair<CMChunk*, CMChunk*>> lods;
         std::vector<CMChunk*> indexLists;
     };
 
@@ -386,7 +384,6 @@ private:
         return {begin, end};
     }
 
-    // SD PC v3 headers without a post-load CRC keep 0, as textures do.
     static bool HasPostLoadCRC(const EditTarget& target)
     {
         const CMChunkResourceHeader header(*target.libraryHeader);
@@ -424,7 +421,6 @@ private:
             return false;
         if (candidate.GetCRC() == header.GetCRC())
             return true;
-        // Some SD packs keep an older buffer CRC.
         return candidate.isLittleEndian && candidate.version == 3 && header.version == 3 &&
                candidate.GetName() == header.GetName() && candidate.GetLanguageMask() == header.GetLanguageMask() &&
                candidate.GetQualityLevel() == header.GetQualityLevel();

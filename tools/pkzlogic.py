@@ -7,8 +7,6 @@ from pathlib import Path
 
 from pkzfields import Package
 
-# Parameter offsets start at fixedSize, after the outer hash.
-# Layout hypotheses from deeot/include, checked against EOT Xbox records.
 LAYOUTS = {
     "MovieInfo": "path:s _ _ index",
     "BaseEnemyExtraData": "grunts:a enemyClass",
@@ -128,8 +126,6 @@ def decode_params(data, classes, objects):
     if not (12 <= fixed <= total and fixed % 4 == 0 and len(data) == 4 + ((total+3) & ~3)):
         raise ValueError("bad parameter sizes")
     kind = classes.get(word(key))
-    # CRC32("Empty") is absent from Main's name table. Only infer it for
-    # the header-only layout observed in HAnim_Events.
     if kind is None and key == 0xa90612c0 and fixed == total == 12:
         kind = "Empty"
     result = dict(hash=word(checksum), classId=word(key), parameterType=kind,
@@ -141,9 +137,6 @@ def decode_params(data, classes, objects):
             result["values"] = [word(x) for x, in struct.iter_unpack(">I", data[4+fixed:4+total])]
             result["unparsed"] = ""
             return result
-    # Offsets are relative to the descriptor, including in nested records.
-    # Only consume a declared region at the current cursor. Never scan for
-    # plausible record headers inside opaque data.
     regions = {}
     candidates = {}
 
@@ -154,8 +147,6 @@ def decode_params(data, classes, objects):
         return size >= 12 and not size % 4 and pos + size <= total and word(tag) in classes
 
     def infer(start):
-        # Require both a reference and an independent end boundary. Leave
-        # ambiguous spans untouched. The manifest marks these as inferred.
         matches = []
         for owner, field, count in candidates.get(start, ()):
             if count:
@@ -245,8 +236,6 @@ def decode_params(data, classes, objects):
         if record["type"] == "EventBlock" and "argument" in record["fields"]:
             at = record["fields"]["argument"]["destination"]
             record["action"] = by_offset.get(at, {}).get("type")
-            # Some layouts interleave scalar arrays and nested records. A
-            # relative pointer may still identify a typed action in the tail.
             pos = int(at, 16)
             if record["action"] is None and cursor <= pos <= total - 12:
                 stride, tag = struct.unpack_from(">II", data, 4 + pos)

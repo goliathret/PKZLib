@@ -11,7 +11,6 @@ namespace pkzlib::gltf
 {
 std::vector<uint8_t> ReadAll(const std::string& path)
 {
-    // Not from a device such as CON, which would wait for the keyboard.
     std::error_code ignored;
     const auto place = std::filesystem::u8path(path);
     std::ifstream file;
@@ -96,7 +95,6 @@ void GltfFile::CheckExtensions() const
         const std::string& name = extension.AsString();
         if (name.find("compression") != std::string::npos)
             throw std::runtime_error(path + " is compressed (" + name + "). Export it without compression.");
-        // These change how a surface looks, or only the type of the numbers.
         const auto begins = [&](const char* text) { return name.rfind(text, 0) == 0; };
         if (!begins("KHR_materials_") && !begins("KHR_texture_") && !begins("EXT_texture_") &&
             name != "KHR_mesh_quantization")
@@ -125,7 +123,6 @@ std::vector<float> GltfFile::Floats(uint32_t index, uint32_t parts) const
     const BUJson* sparse = accessor.Find("sparse");
     if (!view)
     {
-        // Nothing of the file stands behind the number, so all of them together have a limit.
         empty += size_t(count) * parts;
         if (empty > (size_t(1) << 26))
             throw std::runtime_error(path + " has too much data.");
@@ -135,7 +132,6 @@ std::vector<float> GltfFile::Floats(uint32_t index, uint32_t parts) const
                                      : std::vector<float>(size_t(count) * parts);
     if (!sparse)
         return values;
-    // Only some of the values, the others are as above.
     const uint32_t changed = (*sparse)["count"].AsIndex();
     const BUJson &places = (*sparse)["indices"], &with = (*sparse)["values"];
     const std::vector<float> indices = ReadValues(places["bufferView"].AsIndex(), Optional(places, "byteOffset", 0),
@@ -217,7 +213,6 @@ void GltfFile::ReadBuffers(std::vector<uint8_t> embedded)
             buffers.push_back(FromBase64(text.substr(at + marker.size())));
             continue;
         }
-        // Only a file beside this one, so that a scene can't read others.
         std::string name;
         for (size_t i = 0; i < text.size(); ++i)
         {

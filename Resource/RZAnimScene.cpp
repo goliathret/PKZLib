@@ -19,15 +19,13 @@ using namespace pkzlib::gltf;
 namespace
 {
 constexpr float kLongest = 3600, kMostFrames = 100000;
-constexpr int kFormat = 1; // of the text file
+constexpr int kFormat = 1;
 constexpr uint32_t kNoBone = UINT32_MAX;
-constexpr float kSameRest = 1e-3f; // in metres and in parts of a direction
-constexpr float kSameLength = .5f; // of a frame of the slowest usual program
+constexpr float kSameRest = 1e-3f;
+constexpr float kSameLength = .5f;
 constexpr float kSlowestFrame = 1 / 24.f;
-constexpr float kBoundsRoom = .25f; // around the bones, for the flesh
+constexpr float kBoundsRoom = .25f;
 constexpr float kLeastBoneRadius = .008f;
-
-// ---- Both files ----
 
 std::string NameOf(const RZHierarchy& skeleton, uint32_t crc)
 {
@@ -37,7 +35,6 @@ std::string NameOf(const RZHierarchy& skeleton, uint32_t crc)
     return Hex(crc);
 }
 
-// Groups of four bytes, as the parameters of the engine are mostly words.
 std::string ToText(const std::vector<uint8_t>& bytes)
 {
     std::string text;
@@ -76,7 +73,6 @@ std::vector<uint8_t> ToBytes(const std::string& text)
 }
 uint32_t Sum(const std::vector<uint8_t>& bytes) { return BUCRC().GenerateRaw(bytes.data(), bytes.size()); }
 
-// What events of Edge of Time do, found in the code of the game. Only for people who read the file.
 const char* WhatIs(uint32_t type)
 {
     switch (type)
@@ -96,9 +92,6 @@ const char* WhatIs(uint32_t type)
     }
 }
 
-// ---- The skeleton ----
-
-// Additive clips hold what they add to a pose. They go over the bind pose to be seen.
 CMTransforms Add(const CMTransforms& base, const CMTransforms& delta)
 {
     CMTransforms sum;
@@ -146,7 +139,6 @@ float Distance(const BUMatrix& a, const BUMatrix& b)
     return most;
 }
 
-// Thin pyramids from each bone to the next ones.
 RZAnimScene::Mesh DrawBones(const RZHierarchy& skeleton)
 {
     RZAnimScene::Mesh mesh;
@@ -192,8 +184,6 @@ RZAnimScene::Mesh DrawBones(const RZHierarchy& skeleton)
     return mesh;
 }
 
-// ---- glTF, writing ----
-
 BUJson WriteMesh(Writer& out, const RZAnimScene::Mesh& mesh)
 {
     std::vector<float> positions = mesh.positions, normals = mesh.normals;
@@ -236,8 +226,6 @@ BUJson WriteMesh(Writer& out, const RZAnimScene::Mesh& mesh)
     return BUJson::Object({{"attributes", std::move(attributes)}, {"indices", triangles}, {"material", 0}});
 }
 
-// ---- glTF, reading ----
-
 struct Channel
 {
     enum class Kind
@@ -248,7 +236,7 @@ struct Channel
     };
     Kind kind = Kind::Linear;
     std::vector<float> times;
-    std::vector<ANValue> values; // three for each time with Cubic: tangent in, value, tangent out
+    std::vector<ANValue> values;
 
     const ANValue& Value(size_t key) const { return kind == Kind::Cubic ? values[key * 3 + 1] : values[key]; }
     bool HasMotion() const
@@ -398,7 +386,7 @@ std::vector<BUMatrix> WorldOf(const std::vector<Node>& nodes, float time, bool a
 {
     std::vector<BUMatrix> world(nodes.size());
     std::vector<bool> isDone(nodes.size());
-    std::vector<uint32_t> open; // up to one that is done. A file can have any number of levels.
+    std::vector<uint32_t> open;
     for (size_t i = 0; i < nodes.size(); ++i)
     {
         for (uint32_t at = uint32_t(i); at != kNoBone && !isDone[at]; at = nodes[at].parent)
@@ -414,9 +402,6 @@ std::vector<BUMatrix> WorldOf(const std::vector<Node>& nodes, float time, bool a
     return world;
 }
 
-// ---- The text file ----
-
-// Morphs have no finer steps in a package.
 float Hundredths(float value) { return std::round(value * 100) / 100; }
 
 BUJson WriteSphere(const ANValue& sphere) { return BUJson::Array({-sphere[0], sphere[1], sphere[2], sphere[3]}); }
@@ -429,7 +414,7 @@ BUJson Describe(const RZAnimScene& scene)
     json.Set("format", kFormat);
     json.Set("name", clip.clip.name);
     if (BUCRC().Generate(clip.clip.name) != clip.crc)
-        json.Set("crc", Hex(clip.crc)); // names of the game are cut, so theirs often does not fit
+        json.Set("crc", Hex(clip.crc));
     json.Set("duration", info.duration).Set("frame", info.interval);
     json.Set("flags", info.flags).Set("languages", clip.languageMask);
     if (clip.littleEndian)
@@ -486,7 +471,6 @@ BUJson Describe(const RZAnimScene& scene)
     json.Set("center", BoneName(scene.skeleton.bones.at(scene.skeleton.centerBone)));
     if (!clip.bounds.empty())
     {
-        // One sphere around all of them. It only has to be large enough.
         ANValue all = clip.bounds.front().from;
         for (const RZAnimEdit::Bounds& bounds : clip.bounds)
         {
@@ -510,7 +494,6 @@ BUJson Describe(const RZAnimScene& scene)
     if (!clip.blendInfo.empty())
         json.Set("blendInfo", ToText(clip.blendInfo));
 
-    // Name, parent, place, rotation and scale. The import needs it when a program has changed the rest pose.
     BUJson skeleton = BUJson::Array();
     for (const RZHierarchy::Bone& bone : scene.skeleton.bones)
     {
@@ -531,7 +514,6 @@ BUJson Describe(const RZAnimScene& scene)
     return json;
 }
 
-// Reads all of the text file but the bones that the clip moves.
 void ReadDescription(const BUJson& json, RZAnimScene& scene)
 {
     if (json["format"].AsIndex() != kFormat)
@@ -580,7 +562,6 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
             throw std::runtime_error("the parameters of an event need whole words, and at least 3");
         if (event.time < 0)
             throw std::runtime_error("an event has a time before the start");
-        // Changed parameters may not go under the key of the old ones, the game would take whichever came first.
         if (item.Find("key") && ReadCRC(item["keyIsFor"].AsString()) == Sum(event.parameters))
             event.key = ReadCRC(item["key"].AsString());
         clip.events.push_back(std::move(event));
@@ -827,7 +808,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     const SceneFile file(path);
     std::vector<Node> nodes = file.Nodes();
 
-    // Which node is which bone. Programs may add a number when a name was there already.
     std::unordered_map<uint32_t, uint32_t> byCRC;
     for (size_t i = 0; i < count; ++i)
         byCRC.emplace(skeleton.bones[i].crc, uint32_t(i));
@@ -849,7 +829,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         nodeOf[bone->second] = uint32_t(node);
         nodes[node].bone = bone->second;
     };
-    // The animation: the one with the name of the clip, or the only one.
     const std::vector<BUJson>& animations = file.List("animations");
     const BUJson* animation = animations.size() == 1 ? &animations.front() : nullptr;
     for (const BUJson& candidate : animations)
@@ -865,8 +844,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
             if (node->AsIndex() < nodes.size())
                 isAnimated[node->AsIndex()] = true;
 
-    // The bones of the skin first, as an object can have the name of a bone. A scene can have the same skeleton twice,
-    // then it is the one that the animation moves.
     const std::vector<BUJson>& skins = file.List("skins");
     std::vector<uint32_t> joints;
     std::vector<float> inverse;
@@ -930,7 +907,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         const std::string& part = target["path"].AsString();
         if (node >= nodes.size() || (part != "translation" && part != "rotation" && part != "scale"))
             continue;
-        // A camera or another object of the scene has nothing to do with the clip.
         if (nodes[node].bone == kNoBone && !hasBoneBelow[node])
             continue;
         const std::vector<BUJson>& samplers = (*animation)["samplers"].Items();
@@ -964,7 +940,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     if (!std::isfinite(first))
         throw std::runtime_error(path + " has an animation that moves none of the bones.");
 
-    // Programs round the length to their own frames, that alone is no change.
     const float length = last - first;
     if (length > kLongest || length / info.interval > kMostFrames)
         throw std::runtime_error(path + " has an animation that is too long.");
@@ -977,13 +952,10 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     }
     const uint32_t steps = std::max(1u, uint32_t(std::lround(info.duration / info.interval)));
 
-    // Whether the rest pose is still the one of the game, and else how to get from one to the other.
     const std::vector<BUMatrix> rest = skeleton.WorldPose(BindPose(skeleton));
     std::vector<BUMatrix> fileRest(count), toGame(count);
     std::vector<bool> isKnown(count);
     const std::vector<BUMatrix> restNodes = WorldOf(nodes, 0, true);
-    // Nodes between the bones, or above them such as the armature of Blender, move all bones together. Above the
-    // first bone that is only the place of the object in the scene, which the game does not know.
     bool hasNodesBetween = false;
     BUMatrix object;
     for (size_t bone = 0; bone < count; ++bone)
@@ -1004,7 +976,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         scene.warnings.push_back(
             "the armature itself is moved or turned, which the game does not know. Move the bone at the top instead");
 
-    // Programs do not agree on whether the matrices of the skin have the place of the object in them.
     float within = 0, without = 0;
     for (size_t i = 0; i < joints.size() && !inverse.empty(); ++i)
     {
@@ -1036,7 +1007,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
             fileRest[bone] = Mirror(objectInverse * restNodes[nodeOf[bone]]);
         toGame[bone] = Invert(fileRest[bone]) * rest[bone];
         isSameRest &= Distance(fileRest[bone], rest[bone]) < kSameRest;
-        // The bones may point elsewhere, but have to be in their places.
         BUMatrix moved = fileRest[bone];
         for (int r = 0; r < 3; ++r)
             if (std::abs(moved.m[3][r] - rest[bone].m[3][r]) > 10 * kSameRest)
@@ -1057,7 +1027,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         scene.warnings.push_back("the bone " + name + " is missing, it stays in its rest pose");
 
     std::vector<std::vector<CMTransforms>> samples(moved.size());
-    // From the node of the parent to that of a bone. Not by way of the world, as the parent can have shrunk to nothing.
     const auto fromParent = [&](uint32_t parent, uint32_t node, float time) -> std::optional<BUMatrix>
     {
         BUMatrix between;
@@ -1069,7 +1038,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         }
         return std::nullopt;
     };
-    // The body hangs on the center bone. What is beside it are helpers, which can be far away.
     const auto isBody = [&](uint32_t bone)
     {
         while (bone < count && bone != skeleton.centerBone)
@@ -1114,7 +1082,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
                 else if (const std::optional<BUMatrix> back = TryInvert(above))
                     local = *back * posed[bone];
                 if (!local)
-                    continue; // what is in a bone without a size is not seen
+                    continue;
                 pose[bone] = Decompose(*local);
                 for (int i = 0; i < 3; ++i)
                     if (std::abs(pose[bone].scale[i] - skeleton.bones[bone].bind.scale[i]) < kSameRest)
@@ -1153,8 +1121,6 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         event.time = std::min(event.time, info.duration);
     }
 
-    // The body, so that a changed scene can be saved again. Nothing of it gets into a package, so one that can't be
-    // read, such as a compressed one, is only left out.
     if (skin && joints.size() <= UINT16_MAX)
     {
         const auto read = [&](const BUJson& node, const BUJson& part)
@@ -1187,7 +1153,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
                     }
                 };
                 place(mesh.positions, 1);
-                place(mesh.normals, 0); // the length is put right when it is written
+                place(mesh.normals, 0);
                 mesh.joints.emplace_back();
                 mesh.weights.emplace_back();
                 for (size_t i = 0; i < 4; ++i)

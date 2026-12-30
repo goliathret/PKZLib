@@ -274,7 +274,6 @@ void RZTexture::Store(PKPackage& package) const
     }
     std::copy(gpuData.begin() + highMipDataSize, gpuData.end(), textureData->data.begin() + descriptorSize);
 
-    // Split-mip textures store the sum of both payload CRCs in big-endian order.
     uint32_t checksum = PostLoadCRC(textureData->data, textureData->isLittleEndian || desc.UsesSplitMipLayout());
     if (highMipContainer)
     {

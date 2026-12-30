@@ -284,7 +284,6 @@ void RZTexture::ReplaceXbox(const BUDds::Image& image)
         return;
     }
 
-    // Matching compressed formats can keep the DDS blocks without recompressing them.
     if (image.fourCC && image.fourCC == NativeFourCC(desc.Format()))
     {
         ReplaceLevels(image.levels);

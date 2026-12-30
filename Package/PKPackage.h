@@ -55,8 +55,6 @@ public:
 public:
     PKPackage() = default;
 
-    // Like vector::back(), references may expire when siblings are added.
-    // Look up the last element on demand so copies and moves never alias it.
     CMChunk& insert(CMChunk chunk) &
     {
         if (chunk.data.empty() && chunk.children.empty())
@@ -313,7 +311,6 @@ private:
         }
     }
 
-    // Recover only complete SD PC texture records with an invalid outer length.
     bool RecoverLegacyPCTexturePost(const uint8_t* data, size_t size, size_t pos, std::istream& stream,
                             CMChunk& result)
     {

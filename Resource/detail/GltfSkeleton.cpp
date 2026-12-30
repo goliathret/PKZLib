@@ -58,7 +58,6 @@ std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton)
 
 std::optional<BUMatrix> TryInvert(const BUMatrix& m)
 {
-    // The upper part by its cofactors, so that any scale works.
     const auto at = [&](int r, int c) { return double(m.m[c][r]); };
     double cofactor[3][3], determinant = 0;
     for (int r = 0; r < 3; ++r)
@@ -124,7 +123,6 @@ SkeletonNodes WriteSkeleton(Writer& out, const RZHierarchy& skeleton)
             node.Set("children", std::move(children[i]));
         nodes.Add(std::move(node));
     }
-    // A skin needs one bone above all others.
     if (rootBones.size() > 1)
     {
         BUJson list = BUJson::Array();

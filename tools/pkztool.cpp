@@ -330,7 +330,6 @@ namespace
         }
     }
 
-    // "Gen_AudioSampleLibrary" -> "audiosample"
     std::string LibraryKind(const CMChunk& lib)
     {
         std::string s = ToString(lib.GetIDToEnum());
@@ -343,7 +342,6 @@ namespace
         return s;
     }
 
-    // With no kind, every library and its resource count; otherwise the resources of each library whose kind contains it.
     int List(const std::string& path, std::string kind)
     {
         PKPackage pkg;
@@ -449,7 +447,6 @@ namespace
                     compress ? ", compressed container" : "");
         return 0;
     }
-
 
     int Fields(const std::string& path, int maxDepth, const std::string& filter)
     {

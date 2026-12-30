@@ -4,8 +4,6 @@
 
 namespace GOEncounter
 {
-    // Xbox BaseEnemy patrol callbacks. The engine schedules state entry after
-    // ChangeState. Point lookup uses live handles, link IDs use type 0x108.
     class PatrolRuntime
     {
     public:
@@ -32,10 +30,8 @@ namespace GOEncounter
 
         explicit PatrolRuntime(EnemyRuntime& enemy) : enemy(enemy) {}
 
-        // 0x880DFD38 dispatches response +0x20 to walk or teleport.
         static bool UsesTeleport(const PatrolPoint& point) { return point.field28 == 0; }
 
-        // 0x880DF7E0. A nonzero mode takes precedence over queued commands.
         void Reached(Host& host)
         {
             const auto& point = host.Point(enemy.patrolHandle);
@@ -53,7 +49,6 @@ namespace GOEncounter
             }
         }
 
-        // 0x880E0440. Load the three animation slots from message 0x74B77961.
         void EnterEvent(Host& host)
         {
             const auto& point = host.Point(enemy.patrolHandle);
@@ -80,8 +75,6 @@ namespace GOEncounter
                 host.BeginLook(enemy.patrolHandle);
         }
 
-        // 0x880E0620. The Xbox non-mode-1 branch tests the address of the
-        // flags array (addic. r11,r31,0x994), so live instances test time too.
         void UpdateEvent(float dt, Host& host)
         {
             if (!std::isfinite(dt) || dt < 0)
@@ -155,7 +148,6 @@ namespace GOEncounter
             enemy.patrolHandle = id == UINT32_MAX ? UINT32_MAX : host.ResolveWorldObject(id);
             if (enemy.patrolHandle == UINT32_MAX)
                 return false;
-            // The new response is already visible to same-frame animation completion.
             ReadInfo(host.Point(enemy.patrolHandle), host);
             enemy.patrolFlag = (host.ReadPatrolPoint(enemy.patrolHandle) & 1) != 0;
             return true;

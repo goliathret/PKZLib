@@ -14,24 +14,11 @@
 
 #include "../BaseUtils/BUImage.h"
 
-// Packs single pictures of buttons and keys into one sheet and writes down where each one is.
-//
-// The list, one entry per line:
-//   sheet <width> <scale>           pixels, and how many of them one unit of a slot has
-//   ink <top> <height> <width>      the part of a cell that the picture may fill, 0 to 1
-//   slot <hex> <width> <height>     the size of a button in the font of the game
-//   set <name>                      the cells that follow belong to this controller
-//   cell <hex> <picture> [as=<hex>] as: as high as that slot, as wide as the picture needs
-//   caps                            the keys follow, as high as slot 00
-//   cap <name> <picture>
-//   cluster <name> <up> <left> <down> <right>   four keys in one cell
-// Pictures are paths without .png, below the folder of the art.
 namespace pkztool
 {
     struct ButtonSheet
     {
         BUImage::Image image;
-        // `sheet w h`, `set name`, `cell slot x0 y0 x1 y1 [slot]`, `caps` and `cap name x0 y0 x1 y1`.
         std::vector<std::string> rows;
     };
 
@@ -68,7 +55,7 @@ namespace pkztool
 
     private:
         static constexpr uint32_t kPad = 2;
-        static constexpr double kWidest = 3.0; // times the height
+        static constexpr double kWidest = 3.0;
 
         struct Placed
         {
@@ -165,7 +152,6 @@ namespace pkztool
             return cell;
         }
 
-        // Rows from left to right, as high as their highest picture.
         std::string Put(BUImage::Image image)
         {
             const uint32_t w = image.width + 2 * kPad, h = image.height + 2 * kPad;

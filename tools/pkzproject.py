@@ -16,7 +16,6 @@ def digest(data):
 
 
 def shader_ranges(payload):
-    # Geo_MaterialInfo stores Xenos containers followed by microcode.
     cursor = 0
     while True:
         start = payload.find(bytes.fromhex("102a11"), cursor)

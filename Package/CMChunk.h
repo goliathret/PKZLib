@@ -76,8 +76,6 @@ public:
         return children.back();
     }
 
-    // Like vector::back(), references may expire when siblings are added.
-    // Look up the last element on demand so copies and moves never alias it.
     CMChunk& insert(CMChunk chunk) &
     {
         if (chunk.data.empty() && chunk.children.empty())
@@ -337,12 +335,11 @@ public:
         return chunk;
     }
 
-    // A chunk in a file of its own, just as it stands in a package.
     static CMChunk ReadFromFile(const std::filesystem::path& path, bool isLittleEndian = false)
     {
         std::ifstream file;
         std::error_code ignored;
-        if (std::filesystem::is_regular_file(path, ignored)) // and no device, which would wait for the keyboard
+        if (std::filesystem::is_regular_file(path, ignored))
             file.open(path, std::ios::binary);
         if (!file.is_open())
             throw std::runtime_error("cannot open " + PathText(path));
@@ -374,11 +371,10 @@ public:
 private:
     static std::string PathText(const std::filesystem::path& path)
     {
-        const auto text = path.u8string(); // of char8_t since C++20
+        const auto text = path.u8string();
         return std::string(text.begin(), text.end());
     }
 
-    // Far more than any package has. A file made to be deeper would use up the stack.
     static constexpr uint32_t kMostNested = 256;
 
     static CMChunk ReadInternal(const uint8_t* data, size_t size, size_t& pos, bool isLittleEndian, uint32_t depth = 0)

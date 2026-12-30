@@ -10,7 +10,6 @@ from pathlib import Path
 from pkzfields import MAGIC_BUCOMPRESS, Package
 from pkzlogic import catalog, decode_params, encode, events, text, word
 
-# Only no-argument actions whose receivers are known. Targets stay package-local.
 RECEIVERS = {
     "PreSpawnSpawnerAction": ("Spawner",),
     "DespawnEnemyAction": ("Spawner",),
@@ -35,7 +34,6 @@ RECEIVERS = {
     "EnableZoneTriggerAction": ("ZoneTrigger",),
     "DisableZoneTriggerAction": ("ZoneTrigger",),
 }
-# Fixed size and array descriptors, in allocation order.
 TRIGGERS = {
     "PatrolPoint": (48, {"onMessage7a3b4ea9": 36}),
     "Spawner": (92, {"onRemoved": 40, "onSpawn": 44, "onPreSpawn": 60,
@@ -59,8 +57,6 @@ def real(value):
     return struct.unpack(">f", struct.pack(">f", value))[0]
 
 
-# Observed inline payload lengths, excluding the 12-byte action header.
-# Only the camera action has a nested record in the sampled Xbox spawners.
 ACTION_WORDS = {
     1: ("GoToPatrolPoint", "EnterCombatSpider", "IncrementChallengeEnemyKillCount", "SetEventSpecificVOHero",
         "StartDialog", "StartOpenSecurityDoor", "ToggleHoldPosition", "TryPlayGrunt",
@@ -122,7 +118,6 @@ def compile_routes(record, routes, classes, targets):
     buf = bytearray(source[:size])
     pending, arguments = [], []
     if kind == "PatrolPoint":
-        # Animation, link and look-at records precede the event array.
         fields = record["fields"]
         start = 48
         for key in ("animations", "links"):
@@ -228,7 +223,7 @@ def change(raw, change_spec, classes, targets):
         else:
             raise ValueError(f"unsupported field or value {key}")
         record["fields"][key] = value
-    record["hash"] = word(0xffffffff)  # ParamBlock_LoadFromChunk, private allocation
+    record["hash"] = word(0xffffffff)
     if "replaceRoutes" in change_spec:
         result = compile_routes(record, change_spec["replaceRoutes"], classes, targets)
     else:

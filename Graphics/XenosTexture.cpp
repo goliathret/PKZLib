@@ -50,7 +50,6 @@ namespace XenosTexture
             return size_t((width + bd - 1) / bd) * ((height + bd - 1) / bd) * f.BytesPerBlock();
         }
 
-        // Calls visit(linear offset, surface offset) for each block.
         template <typename Visit>
         void ForEachBlock(uint32_t width, uint32_t height, const D3DFormat& f, Visit visit)
         {
@@ -366,7 +365,6 @@ namespace XenosTexture
         if (const int flags = SquishFlags(f))
         {
             std::vector<uint8_t> out(size_t(squish::GetStorageRequirements(int(width), int(height), flags)));
-            // The blocks are independent, so all threads take strips of them. The result is always the same.
             constexpr uint32_t kStrip = 32;
             std::atomic<uint32_t> next = 0;
             const auto work = [&] {

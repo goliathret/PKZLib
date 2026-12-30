@@ -87,7 +87,6 @@ ANValue ReadChannelValue(Reader& reader, uint16_t flags, ChannelKind kind, float
             component = int16_t(reader.U16()) / 32767.f;
         return Normalize(value);
     }
-    // Byte translation ranges differ between resource versions.
     const bool byte = kind == ChannelKind::Translation && (flags & 8192);
     const bool half = (flags & FlagsFor(kind).half) != 0;
     if (!byte)
@@ -137,7 +136,6 @@ void ReadChannel(Reader& reader, std::vector<RZHAnim::Segment>& keys, uint16_t f
 }
 void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
 {
-    // v5: clip keyframe buffers. v3: cutscene keyframe slices (same frame layout; frames may carry morph weights).
     if (chunk.version != 5 && chunk.version != 3)
         throw std::runtime_error("Only v3 and v5 animation tracks are supported.");
     Reader r(chunk.data, little);
@@ -299,7 +297,6 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     std::function<void(const CMChunk&)> read = [&](const CMChunk& c) {
         if (c.GetMaskedID() == HAnim_Resource)
         {
-            // SD uses a wider byte translation range.
             const float byteRange = header.version == 3 && package.isLittleEndian ? .25f : .05f;
             Decode(clip, c, package.isLittleEndian, byteRange);
             ++buffers;

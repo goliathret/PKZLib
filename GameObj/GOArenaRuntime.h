@@ -6,8 +6,6 @@
 
 namespace GOEncounter
 {
-    // Host-side model of the EOT Xbox arena callbacks. IDs remain resource
-    // IDs here. The host resolves live handles and delivers posted messages.
     class ArenaRuntime
     {
     public:
@@ -27,9 +25,6 @@ namespace GOEncounter
             uint32_t field14 = 0, field18 = UINT32_MAX;
         };
 
-        // PostDrain schedules a later Message(DrainMessage). Do not re-enter
-        // the controller from callbacks. The posted activation path is used
-        // when the wave was prepared via PreSpawn.
         struct Host
         {
             virtual ~Host() = default;
@@ -93,7 +88,6 @@ namespace GOEncounter
             Dispatch(host, data.actions20);
         }
 
-        // 0x880BCEE0. The game refreshes the activation gate on 0x5D3D2690.
         bool HandleAction(GOTrigger::Action action, Host& host)
         {
             using Action = GOTrigger::Action;
@@ -123,8 +117,6 @@ namespace GOEncounter
             return true;
         }
 
-        // 0x880BD120. Enemy notifications are independent of spawner
-        // activations. A spawn request alone never increments the live count.
         bool Message(uint32_t id, Host& host)
         {
             switch (id)
@@ -158,7 +150,6 @@ namespace GOEncounter
             return true;
         }
 
-        // 0x880BD448 and 0x880BDBC8. At most one transition per update.
         void Update(uint32_t frame, float dt, Host& host)
         {
             if (!std::isfinite(dt) || dt < 0)
@@ -191,7 +182,6 @@ namespace GOEncounter
                 remaining -= dt;
             if (data.field1C)
             {
-                // The guest tests the removal count once before the loop.
                 if (removals > 0)
                     for (auto target : wave.spawners)
                         if (!host.IsKilled(target) && host.CanRespawn(target))

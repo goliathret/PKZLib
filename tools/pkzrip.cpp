@@ -1,4 +1,3 @@
-// Rips models out of packages into files that other programs can edit, and builds packages from them.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -34,7 +33,6 @@ PKPackage Open(const std::string& path)
     return package;
 }
 
-// A whole number in the word, and nothing else.
 uint32_t Number(const std::string& word, uint32_t most, const std::string& what)
 {
     const bool isHex = word.rfind("0x", 0) == 0;

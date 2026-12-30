@@ -66,7 +66,6 @@ uint32_t ToSteps(float time, float interval)
     return static_cast<uint32_t>(std::lround(std::max(time, 0.f) / interval));
 }
 
-// Which segment a time is in, as the reader sees it.
 Segment At(const std::vector<Segment>& keys, float time)
 {
     auto next =
@@ -103,7 +102,6 @@ ANValue Blend(const Segment& key, float time, bool rotation)
     return rotation ? Normalize(value) : value;
 }
 
-// Between the four values of two bounds.
 ANValue Mix(const Segment& key, float time) { return Blend(key, time, false); }
 
 std::vector<Segment> Slice(const std::vector<Segment>& keys, float start, float end, bool rotation)
@@ -143,7 +141,6 @@ void MoveInTime(std::vector<Segment>& keys, float seconds)
     }
 }
 
-// Where a track has its bone, without the scale.
 struct Place
 {
     ANValue move{0, 0, 0, 0}, turn{0, 0, 0, 1};
@@ -157,7 +154,6 @@ struct Place
             place.turn = Normalize(Blend(::At(track.rotation, time), time, true));
         return place;
     }
-    // What brings this place back to the origin.
     Place Back() const
     {
         const ANValue turned{-turn[0], -turn[1], -turn[2], turn[3]}, moved = Rotate(turned, move);
@@ -168,7 +164,6 @@ struct Place
         const ANValue turned = Rotate(turn, value);
         return {turned[0] + move[0], turned[1] + move[1], turned[2] + move[2], value[3]};
     }
-    // This place, and from there the other one.
     Place operator*(const Place& other) const { return {Apply(other.move), Normalize(Multiply(turn, other.turn))}; }
 
     void Apply(RZHAnim::Track& track, float duration) const
@@ -212,10 +207,8 @@ void Resample(std::vector<Segment>& keys, float duration, float interval, bool r
     keys = std::move(out);
 }
 
-// Half a unit of the numbers that a package has, so that nothing visible gets lost.
 constexpr float kMoveTolerance = 1.6e-4f, kTurnTolerance = 5e-5f, kScaleTolerance = 5e-5f;
 
-// The cosine of half the turn between the ends of a piece, so about 170 degrees.
 constexpr float kFarthestTurn = .09f;
 
 float Dot(const ANValue& a, const ANValue& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; }
@@ -229,14 +222,12 @@ float Distance(const ANValue& a, const ANValue& b, bool rotation)
     return most;
 }
 
-// Makes the longest straight pieces out of a value for each frame, the opposite of sampling them.
 std::vector<Segment> Reduce(const std::vector<ANValue>& values, float interval, float tolerance, bool rotation)
 {
     std::vector<Segment> keys;
     const size_t last = values.size() - 1;
     for (size_t at = 0; at < std::max<size_t>(last, 1);)
     {
-        // As long as it stays the same.
         size_t end = at;
         while (end < last && Distance(values[at], values[end + 1], rotation) <= tolerance)
             ++end;
@@ -244,7 +235,6 @@ std::vector<Segment> Reduce(const std::vector<ANValue>& values, float interval, 
         end = std::max(at + 1, still);
         const auto fits = [&](size_t to)
         {
-            // Half a turn could go either way round, and rounding would decide which.
             if (rotation && std::abs(Dot(values[at], values[to])) < kFarthestTurn)
                 return false;
             const Segment piece{at * interval, to * interval, values[at], values[to], true};
@@ -357,7 +347,7 @@ std::vector<Key> ToKeys(const std::vector<Segment>& segments, Kind kind, uint32_
             continue;
         const uint32_t end = std::min(ToSteps(segment.end, interval), last);
         if (segment.interpolate && end <= key.start)
-            key.from = key.to; // a jump, after which the game has the second value
+            key.from = key.to;
         const Quantized from = Quantize(key.from, kind), to = Quantize(key.to, kind);
         if (segment.interpolate && end > key.start && !IsSame(from, to, kind))
             key.steps = end - key.start;
@@ -388,7 +378,7 @@ struct Channel
     Kind kind;
     std::vector<Key> keys;
     size_t next = 0;
-    std::optional<Quantized> before; // what the game still knows from the key before
+    std::optional<Quantized> before;
 
     static uint16_t Bit(Kind kind, uint16_t move, uint16_t scale, uint16_t turn)
     {
@@ -473,8 +463,6 @@ const CMChunk* FindResource(const CMChunk& chunk, uint32_t crc)
     return nullptr;
 }
 
-// The game takes row and track by the same index and never looks at the index in the table. The exporter of
-// the game sorts both by CRC.
 std::vector<const RZHAnim::Track*> InTableOrder(const RZHAnim& clip)
 {
     std::vector<const RZHAnim::Track*> tracks;
@@ -498,7 +486,6 @@ bool Mentions(const std::vector<uint8_t>& parameters, uint32_t crc, bool little)
     return false;
 }
 
-// Track marks as the reader and the writer know them, from their short or long form.
 uint16_t ReadMarks(Reader& r)
 {
     const uint8_t control = r.U8();
@@ -621,7 +608,6 @@ std::vector<RZAnimEdit> RZAnimEdit::LoadAll(const PKPackage& package)
 
 void RZAnimEdit::ReadEvents(const CMChunk& chunk)
 {
-    // One table with the times, and then the parameters of each event in the same order.
     std::vector<const CMChunk*> parameters;
     for (const CMChunk& child : chunk.children)
     {
@@ -738,14 +724,12 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
     if (std::abs(part.clip.info.interval - clip.info.interval) > 1e-4f)
         throw std::runtime_error("The two animations have different frame rates.");
     const float duration = clip.info.duration, length = part.clip.info.duration;
-    // Whether a round of the part begins there. Not at the end, where there is only room for rounding.
     const auto isInside = [&](float at) { return at == 0 || at < duration - clip.info.interval / 2; };
     for (const RZHAnim::Track& track : part.clip.tracks)
     {
         if (!take(track.boneCRC))
             continue;
         RZHAnim::Track merged{track.boneCRC, {}, {}, {}};
-        // The game moves the object by the steps of this bone, so each round goes on where the last one ended.
         const bool isMoveBone = part.moveBone && track.boneCRC == part.moveBone;
         const Place whole = Place::At(track, length);
         Place begin;
@@ -811,7 +795,7 @@ void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const A
     if (track == clip.tracks.end())
         track = clip.tracks.insert(track, RZHAnim::Track{boneCRC, {}, {}, {}});
     const float duration = clip.info.duration;
-    const CMTransforms rest = clip.IsAdditive() ? CMTransforms() : bone->bind; // an additive clip has differences
+    const CMTransforms rest = clip.IsAdditive() ? CMTransforms() : bone->bind;
     if (track->rotation.empty())
         track->rotation.push_back({0, duration, rest.rotation, rest.rotation, false});
     if (track->translation.empty())
@@ -820,7 +804,6 @@ void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const A
         track->scale.push_back({0, duration, rest.scale, rest.scale, false});
     TurnBone(boneCRC, axis, fromDegrees, toDegrees);
 
-    // The spheres around the body turn with it.
     const uint32_t index = uint32_t(bone - skeleton.bones.begin());
     uint32_t at = skeleton.centerBone;
     while (at < skeleton.bones.size() && at != index)
@@ -884,7 +867,6 @@ void RZAnimEdit::Cut(float start, float end)
         throw std::runtime_error("An animation with camera curves can't be cut.");
     for (RZHAnim::Track& track : clip.tracks)
     {
-        // The game takes the first place of this bone as a step from the origin, and the last one as the whole way.
         const bool isMoveBone = moveBone && track.boneCRC == moveBone;
         const Place first = isMoveBone ? Place::At(track, start) : Place();
         track.translation = Slice(track.translation, start, end, false);
@@ -1060,7 +1042,6 @@ void RZAnimEdit::SetSamples(uint32_t boneCRC, const std::vector<CMTransforms>& f
 
 uint32_t RZAnimEdit::PostLoadCRC(const CMChunk& post) const
 {
-    // The sum of the CRCs of all chunks with data, without the header, and with its bytes turned around.
     uint32_t sum = 0;
     const std::function<void(const CMChunk&)> add = [&](const CMChunk& chunk)
     {
@@ -1088,7 +1069,6 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
         chunk.isLittleEndian = littleEndian;
         return chunk;
     };
-    // The game reads the parts in this order.
     if (!events.empty())
     {
         CMChunk list = CMChunk::Container(HAnim_Events, 3);
@@ -1130,7 +1110,6 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
     }
     post.AddChild(std::move(table));
     post.AddChild(BuildKeyframes());
-    // The game makes room for a row for each frame, and then reads all that is there.
     constexpr size_t kBlendRow = 24;
     const size_t frames = size_t(clip.info.duration / clip.info.interval + .5f) + 1;
     if (!blendInfo.empty() && blendInfo.size() % (kBlendRow * frames) == 0)
@@ -1162,7 +1141,6 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
         }
         out.AddChild(std::move(list));
     }
-    // Which row of the table moves the hero through the world, and where it is at the end.
     uint32_t moveIndex = UINT32_MAX, index = 0;
     CMTransforms moved = clip.info.displacement;
     for (const RZHAnim::Track* track : InTableOrder(clip))
@@ -1185,7 +1163,7 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
     info.Append<uint32_t>(clip.info.hierarchyCRC);
     info.Append<float>(clip.info.duration);
     info.Append<float>(clip.info.interval);
-    info.Append<float>(0); // the part of the source file that it was made from, which nobody reads
+    info.Append<float>(0);
     info.Append<float>(0);
     info.Append<uint32_t>(clip.info.flags);
     info.Append<uint32_t>(moveIndex);
@@ -1195,7 +1173,7 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
         info.Append<float>(moveIndex == UINT32_MAX ? float(i == 3) : moved.rotation[i]);
     for (int i = 0; i < 3; ++i)
         info.Append<float>(moveIndex == UINT32_MAX ? 1 : moved.scale[i]);
-    info.Append<uint32_t>(1); // keyframe buffers
+    info.Append<uint32_t>(1);
     info.Append<uint32_t>(0);
     info.Append<uint32_t>(static_cast<uint32_t>(clip.tracks.size()));
     info.Append<uint32_t>(static_cast<uint32_t>(clip.morphTracks.size()));
@@ -1226,7 +1204,7 @@ CMChunk RZAnimEdit::BuildCue() const
     entries.isLittleEndian = littleEndian;
     entries.Append<uint32_t>(1);
     entries.Append<uint32_t>(crc);
-    entries.Append<uint32_t>(1); // an animation, not a tree
+    entries.Append<uint32_t>(1);
     entries.Append<float>(1.f);
     entries.Append<uint32_t>(0);
     cue.AddChild(std::move(entries));
@@ -1247,7 +1225,6 @@ PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_
         info.Append<uint32_t>(static_cast<uint32_t>(clips.size()));
         return chunk;
     };
-    // The offsets are part of the data, but do not change its size. So the first round finds them.
     std::vector<uint64_t> offsets(clips.size(), kNoOffset);
     PKPackage package;
     for (int round = 0; round < 2; ++round)

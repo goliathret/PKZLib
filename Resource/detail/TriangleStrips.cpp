@@ -7,11 +7,10 @@ namespace pkzlib::geometry_detail
 {
 namespace
 {
-// A graphics card keeps some of the last vertices, at least about this many. One that is still there costs nothing.
 constexpr uint32_t kKeptVertices = 16;
-constexpr size_t kMostTriangles = 12; // longer strips leave less for the next one
+constexpr size_t kMostTriangles = 12;
 constexpr size_t kMostStarts = 8;
-constexpr float kRestartCost = 1; // what a new strip costs, in vertices
+constexpr float kRestartCost = 1;
 
 class StripMaker
 {
@@ -65,13 +64,13 @@ private:
     struct Edge
     {
         uint32_t from, to, triangle;
-        uint32_t corner; // the third one
+        uint32_t corner;
     };
     struct Strip
     {
         std::vector<uint16_t> vertices;
         std::vector<uint32_t> triangles;
-        float cost = 0; // for each triangle
+        float cost = 0;
     };
 
     bool IsKept(uint32_t vertex, uint32_t now) const
@@ -80,7 +79,6 @@ private:
     }
     uint32_t Corner(uint32_t triangle, uint32_t corner) const { return triangles[size_t(triangle) * 3 + corner % 3]; }
 
-    // A triangle with this edge that no strip has, and not one that is tried now.
     const Edge* Find(uint32_t from, uint32_t to) const
     {
         auto edge = std::lower_bound(edges.begin(), edges.end(), std::pair(from, to),
@@ -116,7 +114,6 @@ private:
         return strip;
     }
 
-    // Triangles along the last strip, whose vertices are still there.
     std::vector<uint32_t> FindBeside(const Strip& strip)
     {
         ++trial;
@@ -143,11 +140,11 @@ private:
     }
 
     const std::vector<uint32_t>& triangles;
-    std::vector<Edge> edges; // sorted
+    std::vector<Edge> edges;
     std::vector<bool> used;
-    std::vector<uint32_t> tried; // the last trial that took the triangle
+    std::vector<uint32_t> tried;
     uint32_t trial = 0;
-    std::vector<uint32_t> loaded; // when the graphics card got the vertex, 0 for never
+    std::vector<uint32_t> loaded;
     uint32_t loads = 0, next = 0;
 };
 } // namespace

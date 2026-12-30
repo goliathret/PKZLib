@@ -30,7 +30,6 @@ public:
     std::vector<Part> parts;
     size_t instanceCount = 0;
 
-    // The package owns the buffers and must outlive this resource view.
     static RZEnvironment Load(const PKPackage& package, const CMChunkResourceHeader& header);
     static bool IsEnvironment(const CMChunkResourceHeader& header)
     {

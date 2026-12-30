@@ -20,10 +20,8 @@
 #include "../Resource/RZTexture.h"
 #include "pkztool_achievements.h"
 
-// What the manifests of `pkztool make` take in: rows of text, other packages and pictures.
 namespace pkztool
 {
-    // ---- Text ----
 
     inline StringRows LoadRows(const std::string& path)
     {
@@ -46,8 +44,6 @@ namespace pkztool
         return rows;
     }
 
-    // The rows of the first language in their order, with the text of a translation where it has one. Windows find a
-    // string by its place, so the tables of all languages need the same rows.
     inline StringRows Translate(StringRows rows, const std::string& path)
     {
         std::map<std::string, std::string> own;
@@ -76,9 +72,6 @@ namespace pkztool
         return table;
     }
 
-    // ---- Other packages ----
-
-    // The packages that a manifest copies from, each read only once.
     class SourcePackages
     {
     public:
@@ -150,10 +143,6 @@ namespace pkztool
         std::map<std::string, std::unique_ptr<PKPackage>> packages_;
     };
 
-    // ---- Pictures ----
-
-    // What can follow a texture made from pictures: dxt1 or dxt5 (else plain RGBA), mips=N, size=WxH, linear for data
-    // such as shine, normal for a usual normal map, bump=X for its strength.
     struct PictureOptions
     {
         uint32_t fourCC = 0;
@@ -162,7 +151,6 @@ namespace pkztool
         RZTexture::DdsColor color = RZTexture::DdsColor::Gamma;
         float scale = 1.0f;
 
-        // False when the word is not for a picture.
         bool Read(const std::string& word)
         {
             if (word == "dxt1")
@@ -185,7 +173,6 @@ namespace pkztool
         }
     };
 
-    // Usual normal maps have X in red and Y in green. The game reads X from alpha.
     inline BUImage::Image NormalForGame(BUImage::Image image)
     {
         for (size_t i = 0; i < image.rgba.size(); i += 4)
@@ -213,8 +200,6 @@ namespace pkztool
         return RZTexture::FromRGBA8(name, image.rgba.data(), image.width, image.height);
     }
 
-    // 1.png, 2.png and so on in cells. Without a cell size all have to be as large as the first one. `last` goes into
-    // the last cell, then pictures may be missing before it.
     inline BUImage::Image BuildAtlas(const std::string& dir, uint32_t columns, uint32_t slots, uint32_t cell,
                                      const std::string& last)
     {
@@ -246,8 +231,6 @@ namespace pkztool
         return sheet;
     }
 
-    // A key for a prompt to hammer on it, above in its normal state and below pressed. Both stand on the same line and
-    // have the same scale.
     inline BUImage::Image BuildKeyStates(const std::string& raisedPath, const std::string& pressedPath, uint32_t width,
                                          uint32_t height, uint32_t top, uint32_t foot)
     {

@@ -22,17 +22,14 @@ using Vector = std::array<float, 3>;
 using Part = RZModelScene::Part;
 using Vertex = RZModelScene::Vertex;
 
-// The game checks neither. More bones write over its stack, and 0xAAAA fills up the indices.
 constexpr size_t kMostBones = 59, kMostVertices = 43000;
 constexpr uint8_t kFill = 0xAA;
 constexpr size_t kVertexAlign = 32;
-constexpr float kLeastMove = 1e-5f; // of a shape, in metres. Programs round, so none of them gives exact zeros
+constexpr float kLeastMove = 1e-5f;
 
-// The bits of a vertex format. After the place, the values stand in this order.
 constexpr uint32_t kNormal = 0x2, kTangent = 0x4, kColor = 0x10, kPacked = 0x600, kSkin = 0x1000, kMorph = 0x4000;
 constexpr uint32_t kUVs = 0x1E0;
 
-// Words of Geo_GeomInfo, Geo_GeomLODInfo and Geo_GeomMesh
 constexpr size_t kInfoSphere = 0, kInfoLods = 5, kInfoMeshes = 13, kInfoPalettes = 14;
 constexpr size_t kMeshWords = 12;
 constexpr uint32_t kNoShapes = UINT32_MAX;
@@ -80,7 +77,6 @@ float Number(uint32_t bits)
 uint32_t Get16(const uint8_t* data) { return uint32_t(data[0]) << 8 | data[1]; }
 uint32_t Get32(const uint8_t* data) { return Get16(data) << 16 | Get16(data + 2); }
 
-// A part of -1 to 1 in some bits.
 uint32_t PackPart(float value, uint32_t bits)
 {
     const float scale = float((1u << (bits - 1)) - 1);
@@ -102,23 +98,19 @@ Vector Cross(const Vector& a, const Vector& b)
 {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
-// The other one when this one has no direction.
 Vector Unit(const Vector& a, const Vector& other = {})
 {
     const float length = float(std::sqrt(double(a[0]) * a[0] + double(a[1]) * a[1] + double(a[2]) * a[2]));
     return length > 1e-18f && std::isfinite(length) ? Vector{a[0] / length, a[1] / length, a[2] / length} : other;
 }
-// Any direction across this one, which has the length 1.
 Vector Across(const Vector& a)
 {
     return Unit(Cross(a, std::abs(a[0]) < .7f ? Vector{1, 0, 0} : Vector{0, 1, 0}), {1, 0, 0});
 }
 
-// ---- The mesh of the game ----
-
 struct Mesh
 {
-    std::vector<uint32_t> words; // as in Geo_GeomMesh, without the palette
+    std::vector<uint32_t> words;
     std::vector<uint32_t> palette;
 
     uint32_t Material() const { return words[0]; }
@@ -127,7 +119,7 @@ struct Mesh
     uint32_t Vertices() const { return words[4]; }
     uint32_t FirstIndex() const { return words[5]; }
     uint32_t Indices() const { return words[6]; }
-    uint32_t ShapeOffset() const { return words[8]; } // of its table in Geo_Morph, or kNoShapes
+    uint32_t ShapeOffset() const { return words[8]; }
 };
 
 std::vector<Mesh> ReadMeshes(const CMChunk& lod)
@@ -199,7 +191,6 @@ Vertex ReadVertex(const uint8_t* data, const Mesh& mesh)
         vertex.weights[0] = 1;
         return vertex;
     }
-    // The shader reads the last byte first, so the heaviest is at the end.
     for (size_t i = 0; i < 4; ++i)
     {
         const uint8_t weight = data[7 - i], bone = data[3 - i];
@@ -218,7 +209,7 @@ std::vector<uint32_t> ReadStrips(const CMChunk& list, const Mesh& mesh)
     if ((uint64_t(mesh.FirstIndex()) + mesh.Indices()) * 2 > list.data.size())
         throw std::runtime_error("the triangles of a mesh are cut off");
     std::vector<uint32_t> triangles;
-    size_t place = 0; // in the strip
+    size_t place = 0;
     uint32_t before = 0, last = 0;
     for (size_t i = 0; i < mesh.Indices(); ++i)
     {
@@ -241,8 +232,6 @@ std::vector<uint32_t> ReadStrips(const CMChunk& list, const Mesh& mesh)
     return triangles;
 }
 
-// How far the vertices of a mesh move in each shape. The mesh has a table with the offset of each shape, or kNoShapes
-// where it does not move. A shape has runs of vertices: the first one, their count and the moves. 0xFFFFFFFF ends it.
 void ReadShapes(const CMChunk& morph, size_t shapes, const Mesh& mesh, Part& part)
 {
     for (Vertex& vertex : part.vertices)
@@ -265,14 +254,11 @@ void ReadShapes(const CMChunk& morph, size_t shapes, const Mesh& mesh, Part& par
     }
 }
 
-// ---- Packing ----
-
-// A vertex as the game has it, but with the numbers of the skeleton.
 struct PackedVertex
 {
-    std::vector<uint32_t> words; // all but bones and weights
+    std::vector<uint32_t> words;
     std::array<uint16_t, 4> bones{};
-    std::array<uint8_t, 4> weights{}; // the largest first, sum 255
+    std::array<uint8_t, 4> weights{};
     std::vector<Vector> moves;
 
     bool operator<(const PackedVertex& other) const
@@ -281,7 +267,6 @@ struct PackedVertex
     }
 };
 
-// Rounds so that the sum stays 255.
 void PackWeights(const Vertex& vertex, PackedVertex& out)
 {
     struct Share
@@ -326,7 +311,7 @@ PackedVertex Pack(const Vertex& vertex, uint32_t format, size_t shapes)
     };
     finite(vertex.position);
     for (const float value : vertex.position)
-        out.words.push_back(Bits(value + 0.f)); // -0 becomes 0
+        out.words.push_back(Bits(value + 0.f));
     if (format & kNormal)
     {
         finite(vertex.normal);
@@ -370,7 +355,6 @@ PackedVertex Pack(const Vertex& vertex, uint32_t format, size_t shapes)
     return out;
 }
 
-// What the shaders of a material can do. The game does not look before it takes one that is not there.
 class Shaders
 {
 public:
@@ -382,7 +366,7 @@ public:
             if (pass.variant < has.size() && pass.vertex.virtualSize)
                 has[pass.variant] = true;
         if (info.passes.empty())
-            has.fill(true); // it says nothing about them
+            has.fill(true);
     }
     const std::string& GetName() const { return name; }
     bool HasShapes() const { return has[Info::kVariantMorph] || has[Info::kVariantSkinnedMorph]; }
@@ -399,7 +383,6 @@ private:
     std::array<bool, Info::kVariantCount> has{};
 };
 
-// All triangles of one material, with vertices of their own.
 struct Group
 {
     std::vector<PackedVertex> vertices;
@@ -408,7 +391,6 @@ struct Group
     void AddTriangle(const PackedVertex& a, const PackedVertex& b, const PackedVertex& c)
     {
         const uint32_t corners[] = {Add(a), Add(b), Add(c)};
-        // Two of them can be the same after the rounding.
         if (corners[0] != corners[1] && corners[1] != corners[2] && corners[0] != corners[2])
             triangles.insert(triangles.end(), std::begin(corners), std::end(corners));
     }
@@ -424,7 +406,6 @@ private:
     std::map<PackedVertex, uint32_t> known;
 };
 
-// Cuts a group that has too many bones or vertices for one mesh of the game.
 class Splitter
 {
 public:
@@ -438,15 +419,12 @@ public:
         }
     }
 
-    // The triangles of the next mesh, none when all are taken.
     std::vector<uint32_t> Next()
     {
         std::vector<uint32_t> mesh;
         std::fill(hasBone.begin(), hasBone.end(), false);
         bones = count = 0;
         ++number;
-        // Each round takes all triangles that need no new bone, then the one that needs the fewest. So a mesh grows
-        // over parts that move together.
         size_t next = left.empty() ? kNone : 0;
         if (next != kNone && NewBones(next) > mostBones)
             throw std::runtime_error("its shaders can follow only one bone, so all corners of a triangle have to hang "
@@ -517,18 +495,17 @@ private:
     }
 
     const std::vector<PackedVertex>& vertices;
-    std::vector<uint32_t> left, owner; // the last mesh that has the vertex
+    std::vector<uint32_t> left, owner;
     std::vector<bool> hasBone;
     const size_t mostBones;
     size_t bones = 0, count = 0;
     uint32_t number = 0;
 };
 
-// The buffers of the model while it grows.
 struct Buffers
 {
     std::vector<uint8_t> vertices, indices;
-    std::vector<uint32_t> shapes; // Geo_Morph, in words
+    std::vector<uint32_t> shapes;
 
     static void Put(std::vector<uint8_t>& out, uint32_t value, int bytes)
     {
@@ -541,14 +518,13 @@ struct Buffers
         indices.resize((indices.size() + 3) / 4 * 4, kFill);
     }
 
-    // Returns the offset of the table.
     uint32_t AddShapes(const std::vector<const PackedVertex*>& order, size_t count)
     {
         const size_t table = shapes.size();
         shapes.resize(table + count, kNoShapes);
         for (size_t shape = 0; shape < count; ++shape)
         {
-            size_t length = 0; // where the count of the run stands
+            size_t length = 0;
             for (size_t v = 0; v < order.size(); ++v)
             {
                 const Vector move = order[v]->moves.empty() ? Vector{} : order[v]->moves[shape];
@@ -576,12 +552,10 @@ struct Buffers
     }
 };
 
-// Writes one mesh, like the one of the game that has the same material.
 Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const Mesh& original, size_t shapes,
                size_t fewestBones, Buffers& out)
 {
     out.Align();
-    // Small numbers for the strips, then again in the order in which the strips need the vertices.
     std::unordered_map<uint32_t, uint32_t> numbers;
     std::vector<uint32_t> used, triangles;
     for (const uint32_t vertex : corners)
@@ -622,7 +596,7 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
         }
     }
     for (uint32_t bone = 0; bones.size() < fewestBones; ++bone)
-        bones.insert(bone); // nothing hangs on it
+        bones.insert(bone);
     mesh.palette.assign(bones.begin(), bones.end());
     if (mesh.palette.size() > 1)
         mesh.words[3] |= kSkin;
@@ -646,9 +620,6 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
     return mesh;
 }
 
-// ---- Tangents ----
-
-// The angles of a triangle at its corners. Weighted by them, a face counts the same however it is cut.
 std::array<float, 3> Angles(const std::array<Vector, 3>& corners)
 {
     std::array<float, 3> angles;
@@ -661,17 +632,16 @@ std::array<float, 3> Angles(const std::array<Vector, 3>& corners)
     return angles;
 }
 
-// How one map of UVs lies on a triangle.
 struct Slope
 {
     enum Side : uint8_t
     {
         kMirrored,
         kStraight,
-        kFlat // the triangle has no place in the picture
+        kFlat
     };
     Side side = kFlat;
-    std::array<Vector, 3> along{}; // the way of u, across the normal of each corner
+    std::array<Vector, 3> along{};
 
     Slope(const Part& part, size_t triangle, size_t map)
     {
@@ -692,7 +662,6 @@ struct Slope
     }
 };
 
-// The map of UVs that the tangents of the game follow. It is the first one for nearly all models.
 size_t FindTangentMap(const RZModelScene& original, uint32_t material)
 {
     std::array<float, RZModelScene::kMostUVs> scores{};
@@ -720,12 +689,9 @@ size_t FindTangentMap(const RZModelScene& original, uint32_t material)
     return *best > scores[0] + corners * .02f ? size_t(best - scores.begin()) : 0;
 }
 
-// As the game has them: along u, and with the side at which v grows. Vertices between a part of the picture and a
-// mirrored one are split.
 void MakeTangents(Part& part, size_t map)
 {
     const size_t count = part.vertices.size();
-    // A program can write a vertex more than once, so those that are the same share their sums.
     std::map<std::array<float, 8>, uint32_t> known;
     std::vector<uint32_t> group;
     for (const Vertex& v : part.vertices)
@@ -753,7 +719,7 @@ void MakeTangents(Part& part, size_t map)
             isUsed[vertex][slope.side] = true;
         }
     }
-    std::vector<uint32_t> mirrored(count); // the vertex for triangles with a mirrored picture
+    std::vector<uint32_t> mirrored(count);
     for (uint32_t v = 0; v < count; ++v)
     {
         const auto set = [&](Vertex& vertex, Slope::Side side)
@@ -778,9 +744,6 @@ void MakeTangents(Part& part, size_t map)
     part.hasTangents = true;
 }
 
-// ---- The file ----
-
-// The names of the surfaces in the file. A few models have two with the same name, so the second one gets a number.
 std::vector<std::string> UniqueNames(const std::vector<std::string>& materials)
 {
     std::set<uint32_t> taken;
@@ -806,8 +769,6 @@ BUJson WritePart(Writer& out, const Part& part, size_t shapes, bool hasShapes)
         const Vector tangent = Unit({vertex.tangent[0], vertex.tangent[1], vertex.tangent[2]}, Across(normal));
         positions.insert(positions.end(), {-vertex.position[0], vertex.position[1], vertex.position[2]});
         normals.insert(normals.end(), {-normal[0], normal[1], normal[2]});
-        // The side stays: the mirror changes it, and glTF counts it upwards in the picture where the game counts
-        // downwards.
         tangents.insert(tangents.end(), {-tangent[0], tangent[1], tangent[2], vertex.tangent[3]});
         colors.insert(colors.end(), vertex.color.begin(), vertex.color.end());
         for (size_t i = 0; i < uvs.size(); ++i)
@@ -850,7 +811,6 @@ BUJson WritePart(Writer& out, const Part& part, size_t shapes, bool hasShapes)
     return json;
 }
 
-// Programs add a number when a name was there already: Hips.001
 std::string WithoutNumber(const std::string& name)
 {
     const size_t dot = name.rfind('.');
@@ -904,9 +864,9 @@ private:
     {
         std::string name;
         uint32_t node = 0;
-        std::optional<uint16_t> bone; // the one of the game, or the next one above
+        std::optional<uint16_t> bone;
         bool isExact = false, isUsed = false;
-        BUMatrix place; // from the mesh to the scene, while nothing moves
+        BUMatrix place;
     };
 
     static std::string Name(const BUJson& json, const char* other)
@@ -971,7 +931,6 @@ private:
         }
     }
 
-    // Blender writes all scenes of a file, also those that only keep copies.
     bool IsInScene(uint32_t node) const
     {
         const std::vector<BUJson>& scenes = List("scenes");
@@ -998,7 +957,6 @@ private:
             }
             catch (const std::exception&)
             {
-                // It begins like a number, but is none.
             }
         }
         return nullptr;
@@ -1041,10 +999,8 @@ private:
         return entry->second;
     }
 
-    // Only bones that move something have to be bones of the game.
     uint16_t UseBone(Joint& joint, const std::string& object)
     {
-        // Where Blender puts all vertices that have no bone.
         if (!joint.isExact && WithoutNumber(joint.name) == "neutral_bone")
             throw WithoutBone(object);
         if (!joint.bone)
@@ -1062,12 +1018,11 @@ private:
                                   "them.");
     }
 
-    // The mesh turns around the bones of the game, wherever they are in the file.
     void CompareBones()
     {
         const std::vector<BUMatrix> game = skeleton.WorldPose(BindPose(skeleton));
         std::set<uint16_t> away;
-        float most = .01f; // in metres
+        float most = .01f;
         std::string worst;
         for (const auto& [index, joints] : skins)
         {
@@ -1093,7 +1048,6 @@ private:
                  " cm. Export with +Y Up and the armature in its rest position, and do not move or scale the bones.");
     }
 
-    // What an export can lose without a word.
     void CompareParts()
     {
         size_t lost = 0, some = 0;
@@ -1145,7 +1099,6 @@ private:
         return false;
     }
 
-    // Which shape of the game each target of a mesh is.
     std::vector<size_t> ReadShapeNames(const BUJson& mesh, const std::string& object, size_t count)
     {
         std::vector<size_t> shapes(count, SIZE_MAX);
@@ -1217,7 +1170,6 @@ private:
         const std::vector<float> normals = read("NORMAL", 3), tangents = read("TANGENT", 4);
         if (normals.empty() && like.hasNormals)
             throw std::runtime_error(path + ": " + object + " has no normals. Export it with them.");
-        // Blender can write a set that is all white before the one of the mesh.
         std::vector<float> colors;
         uint32_t colorParts = 4;
         for (const char* name : {"COLOR_0", "COLOR_1"})
@@ -1281,7 +1233,6 @@ private:
                                              : Vector{normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]};
             const Vector move = {place.m[3][0], place.m[3][1], place.m[3][2]};
             vertex.position = mirror(AddScaled(turn(&positions[v * 3]), move, 1));
-            // Across the turned axes, so that it also fits when one of them is longer.
             vertex.normal = mirror(Unit(AddScaled(AddScaled(AddScaled({}, Cross(up, front), n[0] * side),
                                                             Cross(front, right), n[1] * side),
                                                   Cross(right, up), n[2] * side), {0, 1, 0}));
@@ -1316,7 +1267,6 @@ private:
         scene.parts.push_back(std::move(part));
     }
 
-    // Fills in the four strongest bones. Returns where the vertex goes from the mesh.
     BUMatrix ReadBones(Vertex& vertex, size_t index, const std::vector<std::vector<float>>& bonesOf,
                        const std::vector<std::vector<float>>& weightsOf, std::vector<Joint>& joints,
                        const std::string& object)
@@ -1394,8 +1344,8 @@ private:
 
     const RZHierarchy& skeleton;
     const RZModelScene& original;
-    const std::vector<std::string> names; // of the materials
-    std::unordered_map<uint32_t, uint16_t> bones; // by CRC
+    const std::vector<std::string> names;
+    std::unordered_map<uint32_t, uint16_t> bones;
     std::vector<uint32_t> parents;
     std::vector<BUMatrix> world;
     std::map<uint32_t, std::vector<Joint>> skins;
@@ -1450,7 +1400,6 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
     const std::vector<const CMChunk*> surfaces = std::as_const(geometry).FindChildren(Geo_Material);
     Buffers out;
 
-    // The game draws the meshes in three groups: solid ones, others, and those that one can see through.
     std::array<uint32_t, 3> counts{};
     std::vector<Mesh> meshes;
     std::set<uint32_t> done;
@@ -1465,7 +1414,6 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
                 continue;
             const Shaders shaders(*surfaces.at(material));
             bool isLost = false;
-            // What a shape moves is worked out for the whole mesh, so it goes into one of its own, as in the game.
             Group still, moving;
             for (const Part& part : parts)
             {
@@ -1557,7 +1505,6 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
     children.insert(children.begin() + std::ptrdiff_t(std::min(place, children.size())),
                     std::make_move_iterator(records.begin()), std::make_move_iterator(records.end()));
     lod.children = std::move(children);
-    // The game takes the counts from the buffers, and the meshes from the record.
     for (CMChunk* chunk : {&lod, &buffers})
         for (size_t kind = 0; kind < counts.size(); ++kind)
             SetWord(Child(*chunk, Geo_GeomLODInfo, "its meshes"), kind, counts[kind]);
@@ -1572,7 +1519,7 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
     if (CMChunk* morph = buffers.FindChild(Geo_Morph))
     {
         if (out.shapes.empty())
-            out.shapes.assign(shapes.size(), kNoShapes); // so that it is never without data
+            out.shapes.assign(shapes.size(), kNoShapes);
         morph->data.clear();
         for (const uint32_t word : out.shapes)
             Buffers::Put(morph->data, word, 4);
@@ -1610,7 +1557,7 @@ std::vector<uint8_t> RZModelScene::ToGlb(const RZHierarchy& skeleton) const
                                        BUJson::Object({{"baseColorFactor", BUJson::Array({.6, .6, .6, 1})},
                                                        {"metallicFactor", 0},
                                                        {"roughnessFactor", .6}})}});
-        if (isClear) // else Blender leaves the alpha of the vertices out when it writes the file again
+        if (isClear)
             look.Set("alphaMode", "BLEND");
         looks.Add(std::move(look));
         BUJson list = BUJson::Array();

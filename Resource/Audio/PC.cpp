@@ -62,7 +62,6 @@ void RZAudioSample::ReadPCSampleData(const CMChunk& chunk)
             state[ch].sample = chunk.Read<int16_t>(at);
         }
         std::vector<uint8_t> pcm(size_t(frames) * format.channels * 2);
-        // SD stores raw IMA nibbles, low first.
         for (size_t i = 0; i < pcm.size() / 2; ++i)
         {
             const uint8_t nibble = (data[i / 2] >> ((i % 2) * 4)) & 15;

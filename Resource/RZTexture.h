@@ -38,8 +38,6 @@ public:
         static constexpr uint32_t kFlagNormalScale = 4;
         static constexpr uint32_t kNormalMap = kFlagSRGB | kFlagNormalScale;
 
-        // PS3 needs its own texture reader later.
-        // 3DS needs its own texture reader too.
         enum class Storage
         {
             Xbox360,
@@ -102,7 +100,6 @@ public:
     uint32_t nameCRC = 0;
     uint32_t languageMask = 0x1F;
     Descriptor desc;
-    // DDS bytes on PC; an XG texture allocation on Xbox 360.
     std::vector<uint8_t> gpuData;
 
     static RZTexture Load(const PKPackage& pkg, const CMChunkResourceHeader& header);
@@ -162,13 +159,9 @@ public:
     std::vector<uint8_t> ToDds() const;
     void ReplaceDds(const std::vector<uint8_t>& file);
 
-    // These factories create Xbox 360 textures; Load detects the platform of existing assets.
     static RZTexture FromRGBA8(const std::string& name, const uint8_t* rgba, uint32_t width, uint32_t height,
                                uint32_t d3dFormat = XenosTexture::D3DFormat::kA8R8G8B8Tiled);
 
-    // The picture of a PNG or DDS file just as it is. A DDS keeps its blocks and levels, so ToDds() gives the same ones.
-    // The texture gets the name of the file with [Hi] behind it, as those of the game. "0x17CE8E22.dds" is one whose
-    // name is not known.
     static RZTexture FromFile(const std::filesystem::path& path);
 
     enum class DdsColor
@@ -182,22 +175,15 @@ public:
                              bool baseLevelOnly = false, DdsColor color = DdsColor::Gamma,
                              float scale = 1.0f);
 
-    // Compresses a picture with its mip levels, fourCC is kDXT1 or kDXT5. A normal map has the layout of the game
-    // already: X in alpha, Y in green and 255 in red.
     static RZTexture FromImage(const std::string& name, const BUImage::Image& image, uint32_t fourCC,
                                uint32_t levels = 1, DdsColor color = DdsColor::Gamma, float scale = 1.0f);
 
-    // Lays linear mip levels out as retail does and sets the descriptor's mip fields to match.
     void SetLevels(const std::vector<BUDds::Level>& levels);
 
-    // The inverse of SetLevels: the first count mip levels as linear blocks.
     std::vector<BUDds::Level> Levels(uint32_t count = UINT32_MAX) const;
 
-    // Re-encodes from an RGBA8 image in the texture's own size, format and mip count, so the data keeps its
-    // layout.
     void Reencode(const uint8_t* rgba, uint32_t width, uint32_t height);
 
-    // Writes gpuData over this texture's data in pkg (it must keep its size) and updates both post-load CRCs.
     void Store(PKPackage& pkg) const;
 
     CMChunk BuildTextureData(bool littleEndian = false) const
@@ -246,10 +232,8 @@ public:
         return post;
     }
 
-    // Both halves as one chunk for insert() into Gen_TextureLibrary, see PKChunkBuilders::Link.
     CMChunk Build() const { return PKChunkBuilders::Join(BuildLibraryResource(0), BuildPostLoadData(0)); }
 
-    // CRC-32 of the Texture_Data payload, stored little-endian even in big-endian packages.
     static uint32_t PostLoadCRC(const std::vector<uint8_t>& textureData, bool littleEndian)
     {
         const uint32_t crc = BUCRC().GenerateRaw(textureData.data(), textureData.size());

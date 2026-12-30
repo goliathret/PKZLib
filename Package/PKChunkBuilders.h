@@ -85,10 +85,9 @@ namespace PKChunkBuilders
     {
         uint32_t type;
         uint16_t version;
-        bool isAlwaysThere; // the others are only in a package that has something for them
+        bool isAlwaysThere;
     };
 
-    // The libraries of a package for the Xbox 360, in the order that the game has them in.
     inline constexpr LibraryKind kLibraries[] = {
         {Gen_StringTableLibrary, 4, true},    {Gen_TextureLibrary, 2, false},     {Gen_FontLibrary, 4, true},
         {Gen_TextStyleLibrary, 2, true},      {Gen_EnvironmentLibrary, 2, false}, {Gen_GeometryLibrary, 3, false},
@@ -105,7 +104,7 @@ namespace PKChunkBuilders
     inline CMChunk EmptyLibrary(const LibraryKind& kind)
     {
         CMChunk library = EmptyLibrary(kind.type, kind.version);
-        if (kind.type == Gen_FoliageLibrary) // the only one with more in it
+        if (kind.type == Gen_FoliageLibrary)
             library.insert(CMChunk::Leaf(Foliage_LibraryHeader, 1, std::vector<uint8_t>(12)));
         return library;
     }
@@ -138,8 +137,6 @@ namespace PKChunkBuilders
         return root;
     }
 
-    // The first chunk of a package for the Xbox 360, with everything that each package of the game has. Library() gives
-    // the place for a resource. The tool is what has made the package.
     inline CMChunk PackageRoot(uint32_t packageId, const std::string& name, const std::string& tool = "")
     {
         CMChunk root = PKChunkBuilders::Root();
@@ -153,8 +150,6 @@ namespace PKChunkBuilders
         return root;
     }
 
-    // The library for a type of resource, such as Gen_TextureLibrary. One that is not there yet gets the place that it
-    // has in the game, so ask again for others after that.
     inline CMChunk& Library(PKPackage& package, uint32_t type)
     {
         std::vector<CMChunk>& children = package.last().children;
@@ -186,13 +181,11 @@ namespace PKChunkBuilders
         return *header;
     }
 
-    // Some have none, such as fonts.
     inline bool HasData(const CMChunkResourceHeader& header)
     {
         return header.GetDataOffset() && header.GetDataOffset() != UINT32_MAX;
     }
 
-    // The record of a resource, or nothing.
     template <class Matches>
     const CMChunk* FindResource(const PKPackage& package, Matches&& matches)
     {
@@ -211,8 +204,6 @@ namespace PKChunkBuilders
         return found;
     }
 
-    // The list behind the resources of a library: the CRCs of those that are loaded at once, and not when something
-    // needs them.
     inline std::vector<uint32_t> GetPreloaded(const CMChunk& library)
     {
         std::vector<uint32_t> crcs;
@@ -229,7 +220,6 @@ namespace PKChunkBuilders
         library.FindChild(GenSub_LibPreloadList)->Append<uint32_t>(crc);
     }
 
-    // The two halves of a resource as one chunk. So insert() can put it into a library, and Link() parts them.
     inline CMChunk Join(CMChunk record, CMChunk data)
     {
         CMChunkResourceHeader::SetDataOffset(HeaderOf(record), 0);
@@ -238,7 +228,6 @@ namespace PKChunkBuilders
         return record;
     }
 
-    // The Gen_PostLoadData of a resource, or null for one that has none.
     inline const CMChunk* DataOf(const PKPackage& package, const CMChunkResourceHeader& header)
     {
         if (!HasData(header))
@@ -251,7 +240,6 @@ namespace PKChunkBuilders
         return data;
     }
 
-    // A resource as one chunk, with its data inside. So insert() can put it into a library of another package.
     inline CMChunk Take(const PKPackage& package, const CMChunk& record)
     {
         CMChunk resource = record;
@@ -259,8 +247,6 @@ namespace PKChunkBuilders
         return data ? Join(std::move(resource), *data) : resource;
     }
 
-    // By its type, such as kCMResourceType_Texture, and its name. The [Hi] behind most names can be left out. For those
-    // whose name is not known, the CRC does it too: "0x17CE8E22".
     inline CMChunk Take(const PKPackage& package, uint32_t type, const std::string& name)
     {
         const bool isNumber = name.rfind("0x", 0) == 0;
@@ -275,7 +261,6 @@ namespace PKChunkBuilders
         return Take(package, *record);
     }
 
-    // Fills in where a chunk is, and all in it. Returns where the next one begins.
     inline uint64_t SetOffsets(CMChunk& chunk, uint64_t offset)
     {
         chunk.offset = offset;
@@ -285,9 +270,6 @@ namespace PKChunkBuilders
         return chunk.hasChildren ? at : at + chunk.data.size();
     }
 
-    // The last step after insert(). A new resource brings its data (Gen_PostLoadData) along as a child. This puts all
-    // data behind the libraries, where the game wants it, and fills in where it is and how many resources there are.
-    // Data that no resource has any more goes away.
     inline void Link(PKPackage& package)
     {
         if (package.rootChunks.size() != 1 || package.last().GetMaskedID() != ::Root)
@@ -303,11 +285,11 @@ namespace PKChunkBuilders
         struct Part
         {
             CMChunk *record, *data;
-            uint64_t place; // of the data until now
+            uint64_t place;
         };
         const auto collect = [&]
         {
-            std::unordered_map<uint64_t, CMChunk*> known; // the data that has a place already
+            std::unordered_map<uint64_t, CMChunk*> known;
             for (CMChunk& child : root.children)
             {
                 const bool isData = child.GetMaskedID() == Gen_PostLoadData;
@@ -338,24 +320,22 @@ namespace PKChunkBuilders
                     }
                     if (data)
                     {
-                        HeaderOf(*data); // says so if it has none
+                        HeaderOf(*data);
                         parts.push_back({record, data, place});
                     }
                 }
             return parts;
         };
 
-        // All of it is looked at before anything moves, so a package with a mistake stays as it was.
         collect();
         for (CMChunk& library : root.children)
-            if (const CMChunk* const list = library.FindChild(GenSub_LibPreloadList)) // new resources stand behind it
+            if (const CMChunk* const list = library.FindChild(GenSub_LibPreloadList))
             {
                 const auto at = library.children.begin() + (list - library.children.data());
                 std::rotate(at, at + 1, library.children.end());
             }
         std::vector<Part> parts = collect();
 
-        // The game has the data in an order of its own. New data goes behind it.
         std::stable_sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.place < b.place; });
         std::vector<CMChunk> data;
         data.reserve(parts.size());
@@ -372,7 +352,6 @@ namespace PKChunkBuilders
         uint64_t offset = root.HeaderSize();
         for (CMChunk& library : root.children)
         {
-            // Some libraries of the game have another number there. It stays, as long as nothing in them changes.
             CMChunk* info = library.FindChild(GenSub_Info);
             const auto count = static_cast<uint32_t>(library.FindChildren(GenSub_Resource).size());
             size_t at = 0;
@@ -392,7 +371,6 @@ namespace PKChunkBuilders
         package.ComputeLengths();
     }
 
-    // The sum of the CRCs of all parts of a Gen_PostLoadData. The game has it in the header of the resource.
     inline uint32_t DataSum(const CMChunk& data)
     {
         uint32_t sum = 0;
@@ -410,7 +388,6 @@ namespace PKChunkBuilders
         return sum;
     }
 
-    // The checksum as it stands in the header. On the consoles its bytes are the other way round.
     inline uint32_t DataChecksum(const CMChunk& data)
     {
         uint32_t sum = DataSum(data);
@@ -419,17 +396,13 @@ namespace PKChunkBuilders
         return sum;
     }
 
-    // Puts another chunk in the place of one that the package has. A resource comes with its data inside, as Take()
-    // gives it, and gets the name and the CRC of the old one. So everything that uses that one finds the new one.
-    // A leaf is filled up to a multiple of 4, as everything in a package. When something does not fit, the package stays
-    // as it was. After it, chunks can stand somewhere else, so look for them again.
     inline void Replace(PKPackage& package, const CMChunk& old, CMChunk chunk)
     {
         if (old.GetMaskedID() != chunk.GetMaskedID())
             throw std::runtime_error(ToString(chunk.GetIDToEnum()) + " can't take the place of " +
                                      ToString(old.GetIDToEnum()));
-        CMChunk* place = nullptr; // the same as old, but in a package that can change
-        CMChunk* owner = nullptr; // the resource or its Gen_PostLoadData, if it is in one
+        CMChunk* place = nullptr;
+        CMChunk* owner = nullptr;
         const auto find = [&](CMChunk& in, CMChunk* parent, const auto& self) -> void
         {
             if (in.GetMaskedID() == GenSub_Resource || in.GetMaskedID() == Gen_PostLoadData)
@@ -448,7 +421,6 @@ namespace PKChunkBuilders
             place->GetMaskedID() == GenSub_ResourceHeader)
             throw std::runtime_error("only a resource or a part of one can get another chunk");
 
-        // Both halves of the resource, and what its header says of the data
         CMChunk *record = owner, *data = nullptr;
         if (owner->GetMaskedID() == Gen_PostLoadData)
         {
@@ -465,13 +437,12 @@ namespace PKChunkBuilders
         if (chunk.isLittleEndian != place->isLittleEndian)
             throw std::runtime_error("the chunk is of another system than the package");
 
-        std::vector<std::pair<CMChunk*, CMChunk>> changes; // what stands where from now on, and before if it fails
+        std::vector<std::pair<CMChunk*, CMChunk>> changes;
         const auto swapAll = [&]
         {
             for (auto& [where, what] : changes)
                 std::swap(*where, what);
         };
-        // Some games have the sum in another way, or none at all.
         const auto newSum = [&, old = data ? DataSum(*data) : 0](const CMChunk& now)
         {
             uint32_t oldSwapped = old, sum = DataSum(now), swapped = sum;
@@ -498,7 +469,7 @@ namespace PKChunkBuilders
                 CMChunkResourceHeader::SetPostLoadDataCRC(header, newSum(*own));
                 HeaderOf(*own) = header;
                 HeaderOf(chunk) = header;
-                changes.emplace_back(data, std::move(*own)); // it keeps its place among the others
+                changes.emplace_back(data, std::move(*own));
                 chunk.children.erase(chunk.children.begin() + (own - chunk.children.data()));
             }
             else

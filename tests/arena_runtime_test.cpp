@@ -110,7 +110,7 @@ static void CheckTransitions()
     r.Update(4, 0.125f, host);
     CHECK(r.Started() == 2 && r.Remaining() == 0.5f);
     r.Update(5, 0.5f, host);
-    CHECK(r.Removals() == 1); // simultaneous timeout wins over threshold
+    CHECK(r.Removals() == 1);
     r.Update(6, 0, host);
     CHECK(r.Started() == 3);
     r.Update(7, 0, host);
@@ -150,8 +150,6 @@ static void CheckLimits()
     CHECK(rejected);
 }
 
-// Optional local corpus test. Supply level packages as command line arguments.
-// Drive the controller with synthetic messages, independently of the spawners.
 static void Replay(const Arena& arena)
 {
     Host host;

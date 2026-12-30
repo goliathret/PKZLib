@@ -19,7 +19,6 @@ public:
         bool baseColor = false;
     };
 
-    // Entries point into the package; rebuild after edits or loading another package.
     void Build(const PKPackage* package);
     std::vector<Usage> Find(const CMChunkResourceHeader& texture) const;
     const std::vector<std::string>& Warnings() const { return warnings; }

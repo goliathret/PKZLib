@@ -18,7 +18,7 @@ using namespace pkzlib::package_detail;
 
 namespace
 {
-constexpr uint32_t kFormat = 0x5627; // position, normal, tangent, one set of UVs, bones and shapes
+constexpr uint32_t kFormat = 0x5627;
 constexpr uint32_t kShapes[] = {0x6F7427CD, 0xBB351812};
 constexpr size_t kBones = 100;
 constexpr uint32_t kNormalAndTangent = 0x6;
@@ -40,8 +40,6 @@ std::string ErrorOf(const std::function<void()>& function)
     }
     return "";
 }
-
-// ---- A model like those of the game ----
 
 RZHierarchy Skeleton()
 {
@@ -79,7 +77,6 @@ CMChunk Material(const std::string& name, uint32_t texture)
     return material;
 }
 
-// A sheet of squares, each with its corners at bones of their own.
 RZModelScene Sheet(uint32_t material, size_t squares, size_t bonesUsed, bool hasShapes)
 {
     RZModelScene scene;
@@ -160,9 +157,6 @@ Fixture Model(uint32_t texture)
     return model;
 }
 
-// ---- Comparing ----
-
-// Every corner of every triangle with all that the game knows of it, rounded as the game does.
 std::multiset<std::string> Corners(const RZModelScene& scene)
 {
     std::multiset<std::string> corners;
@@ -192,7 +186,6 @@ std::multiset<std::string> Corners(const RZModelScene& scene)
                 for (size_t k = 0; k < 6; ++k)
                     add(k / 3 < v.moves.size() ? v.moves[k / 3][k % 3] : 0.f);
             }
-            // The first corner does not matter, the way around does.
             const size_t first = size_t(std::min_element(names, names + 3) - names);
             corners.insert(names[first] + "|" + names[(first + 1) % 3] + "|" + names[(first + 2) % 3]);
         }
@@ -200,7 +193,6 @@ std::multiset<std::string> Corners(const RZModelScene& scene)
     return corners;
 }
 
-// Reads the counts as the game does: from the buffers, while the meshes stand in the record.
 void CheckCounts(const Fixture& model)
 {
     const CMChunk& lod = *model.geometry.FindChild(Geo_GeomLOD);
@@ -241,7 +233,6 @@ RZModelScene PackAndRead(const RZModelScene& scene, Fixture model)
     return RZModelScene::FromModel(model.geometry, model.buffers);
 }
 
-// The game takes the shader by the number of bones and by whether there are shapes, and does not look if it is there.
 void ShadersFit()
 {
     const auto modelWith = [](std::initializer_list<uint32_t> variants)
@@ -252,19 +243,19 @@ void ShadersFit()
             if (child.GetMaskedID() != Geo_Material)
                 continue;
             CMChunk& info = *child.FindChild(Geo_MaterialInfo);
-            info.data[111] = 1; // techniques
-            info.data[115] = 4; // variants
+            info.data[111] = 1;
+            info.data[115] = 4;
             for (uint32_t variant = 0; variant < 4; ++variant)
             {
                 info.AppendBytes(std::string(184, 0).data(), 184);
                 info.Append<uint32_t>(variant);
-                info.Append<uint32_t>(0); // declaration
+                info.Append<uint32_t>(0);
                 const bool isThere = std::count(variants.begin(), variants.end(), variant) != 0;
                 for (const uint32_t word : {1u, isThere ? 4u : 0u, 0u})
                     info.Append<uint32_t>(word);
                 if (isThere)
                     info.Append<uint32_t>(0);
-                for (const uint32_t word : {1u, 0u, 0u}) // no pixel shader
+                for (const uint32_t word : {1u, 0u, 0u})
                     info.Append<uint32_t>(word);
             }
         }
@@ -280,7 +271,6 @@ void ShadersFit()
         }
         return sizes;
     };
-    // Only one bone: triangles of their own bone give a mesh each, others are refused by name.
     Fixture model = modelWith({0});
     RZModelScene scene = Sheet(0, 4, 5, false);
     Check(ErrorOf([&] { scene.ToModel(model.geometry, model.buffers); }).find("Body: ") == 0, "bones without a shader");
@@ -303,12 +293,10 @@ void ShadersFit()
     CheckCounts(model);
     const auto read = [&] { return Corners(RZModelScene::FromModel(model.geometry, model.buffers)); };
     Check(read() == Corners(scene), "one bone gives another mesh");
-    // Only several bones: a second one comes along.
     model = modelWith({1});
     scene.ToModel(model.geometry, model.buffers);
     Check(!palettes(model).count(1), "one bone without a shader");
     Check(read() == Corners(scene), "a second bone moves something");
-    // No shapes: they are left out, and that is said.
     model = modelWith({1});
     scene = Sheet(1, 4, 5, true);
     scene.shapes = {kShapes[0], kShapes[1]};
@@ -320,7 +308,6 @@ void ShadersFit()
           "shapes with a shader are lost");
 }
 
-// Effects and the sky have none, so a file does not need them either.
 void WithoutNormals(const RZHierarchy& skeleton)
 {
     Fixture model = Model(7);
@@ -330,7 +317,7 @@ void WithoutNormals(const RZHierarchy& skeleton)
         if (chunk.GetMaskedID() != Geo_GeomMesh)
             continue;
         chunk.data[15] &= uint8_t(~kNormalAndTangent);
-        chunk.data[11] -= 8; // the size of a vertex
+        chunk.data[11] -= 8;
     }
     scene = PackAndRead(scene, model);
     Check(!scene.parts[0].hasNormals && !scene.parts[0].hasTangents, "the test has normals");
@@ -369,7 +356,6 @@ void Strips()
     Check(strips.size() < triangles.size() * 2 / 3, "strips are too long");
 }
 
-// The file with something else in its description. Both texts can have any length.
 std::vector<uint8_t> Replace(const std::vector<uint8_t>& glb, const std::string& from, const std::string& to)
 {
     const auto word = [&](size_t at)
@@ -387,7 +373,6 @@ std::vector<uint8_t> Replace(const std::vector<uint8_t>& glb, const std::string&
     return out;
 }
 
-// What programs do to a file, and what can go wrong in them.
 void Exports(const RZHierarchy& skeleton)
 {
     const Fixture model = Model(1);
@@ -404,7 +389,6 @@ void Exports(const RZHierarchy& skeleton)
     };
     const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
 
-    // Bones that move nothing can have any name, the others need one that the game knows.
     Check(notes(Replace(glb, "\"Bone99\"", "\"IK_Hand\"")).empty(), "a note on a bone that moves nothing");
     Check(has(notes(Replace(glb, "\"Bone4\"", "\"Extra\"")), "no bone Extra"), "a new bone needs a note");
     Check(has(ErrorOf([&] { read(Replace(glb, "\"Bone0\"", "\"Root\"")); }), "hangs on Root"), "a bone without a place");
@@ -416,11 +400,9 @@ void Exports(const RZHierarchy& skeleton)
     const std::string away = notes(scene.ToGlb(other));
     Check(has(away, "has them: 19,") && has(away, "Bone19, by 38 cm"), "bones that stand elsewhere: " + away);
 
-    // Copies in another scene
     Check(has(notes(Replace(glb, "\"scenes\":[", "\"scenes\":[{\"nodes\":[0,100]},")), "Lens/Glass is left out"),
           "an object of another scene counts");
 
-    // What is lost
     std::string lost = notes(Replace(Replace(glb, "\"targets\"", "\"none\""), "\"targets\"", "\"none\""));
     Check(has(lost, "any more: 2,"), "lost shapes need a note: " + lost);
     RZModelScene half = scene;
@@ -428,7 +410,6 @@ void Exports(const RZHierarchy& skeleton)
     half.parts.pop_back();
     Check(has(notes(half.ToGlb(skeleton)), "Nothing has the material Lens/Glass"), "a lost material needs a note");
 
-    // Each corner on its own gives the same as shared ones.
     RZModelScene loose = scene;
     for (RZModelScene::Part& part : loose.parts)
     {
@@ -443,13 +424,11 @@ void Exports(const RZHierarchy& skeleton)
     }
     Check(Corners(read(loose.ToGlb(skeleton))) == Corners(scene), "loose corners give other tangents");
 
-    // Two surfaces with one name
     RZModelScene twins = scene;
     twins.materials[1] = "BODY";
     const RZModelScene apart = RZModelScene::FromGlb(twins.ToGlb(skeleton), "test.glb", skeleton, twins);
     Check(Corners(apart) == Corners(scene) && apart.notes.empty(), "surfaces with one name are put together");
 
-    // Extensions
     const auto needs = [&](const char* name)
     {
         const std::string scene = std::string("\"scene\":0,\"extensionsRequired\":[\"") + name + "\"]";
@@ -466,14 +445,12 @@ void Meshes(const RZHierarchy& skeleton)
     const RZModelScene scene = RZModelScene::FromModel(model.geometry, model.buffers);
     Check(scene.materials == std::vector<std::string>{"Body", "Lens/Glass"}, "materials");
     Check(scene.shapes == std::vector<uint32_t>{kShapes[0], kShapes[1]}, "names of the shapes");
-    // What no shape moves has a mesh of its own.
     Check(scene.parts.size() == 3 && !scene.parts[0].HasShapes() && !scene.parts[1].HasShapes() &&
               scene.parts[2].HasShapes(), "shapes are at the wrong part");
     RZModelScene wanted = Sheet(0, 6, 20, false);
     wanted.parts.push_back(Sheet(1, 4, 5, true).parts.front());
     Check(Corners(scene) == Corners(wanted), "the mesh is not what was packed");
 
-    // Through a file and back
     const std::vector<uint8_t> glb = scene.ToGlb(skeleton);
     Check(glb == scene.ToGlb(skeleton), "a file has to be the same each time");
     const RZModelScene back = RZModelScene::FromGlb(glb, "test.glb", skeleton, scene);
@@ -481,21 +458,18 @@ void Meshes(const RZHierarchy& skeleton)
     Check(Corners(back) == Corners(scene), "the file changes the mesh");
     Check(Corners(PackAndRead(back, model)) == Corners(scene), "packing changes the mesh");
 
-    // Without tangents, as Blender writes it. They are made again
     RZModelScene plain = scene;
     for (RZModelScene::Part& part : plain.parts)
         part.hasTangents = false;
     const RZModelScene made = RZModelScene::FromGlb(plain.ToGlb(skeleton), "test.glb", skeleton, scene);
     Check(Corners(made) == Corners(scene), "tangents are made in another way");
 
-    // More bones than a mesh can have
     RZModelScene large = Sheet(0, 30, kBones, false);
     large.shapes = scene.shapes;
     const RZModelScene cut = PackAndRead(large, model);
     Check(cut.parts.size() > 1, "a mesh has too many bones");
     Check(Corners(cut) == Corners(large), "a mesh that is cut has other triangles");
 
-    // The same with shapes, so that several meshes have some
     large = Sheet(1, 30, kBones, true);
     large.shapes = scene.shapes;
     for (RZModelScene::Vertex& vertex : large.parts[0].vertices)
@@ -507,7 +481,6 @@ void Meshes(const RZHierarchy& skeleton)
     Check(shaped > 1 && shaped < moving.parts.size(), "shapes are not where they belong");
     Check(Corners(moving) == Corners(large), "a mesh that is cut has other shapes");
 
-    // What does not fit
     RZModelScene other = scene;
     other.materials[0] = "Coat";
     Check(ErrorOf([&] { RZModelScene::FromGlb(other.ToGlb(skeleton), "test.glb", skeleton, scene); }).find("Coat") !=
@@ -520,8 +493,6 @@ void Meshes(const RZHierarchy& skeleton)
     Check(!ErrorOf([&] { RZModelScene::FromGlb({glb.begin(), glb.begin() + 500}, "test.glb", skeleton, scene); }).empty(),
           "a file that is cut off");
 }
-
-// ---- Folders ----
 
 constexpr uint32_t kModelType = kCMResourceType_Geometry, kBonesType = kCMResourceType_Hierarchy;
 
@@ -646,7 +617,6 @@ void Folders()
         Check(fs::exists(folder / file), std::string("there is no ") + file);
     Check(fs::file_size(folder / "textures/Skin.chunk") < 500, "the pixels are there twice");
 
-    // Unchanged
     RZModelFiles::Report built;
     const PKPackage same = Reopen(RZModelFiles::Build(folder, 7, "Same", &built));
     Check(built.changed.empty(), "an unchanged folder counts as changed");
@@ -661,7 +631,6 @@ void Folders()
               Written(PKChunkBuilders::Take(game, kCMResourceType_Texture, "Skin")),
           "an unchanged texture is another chunk");
 
-    // The same mesh with another description, as another version of the library could write it
     const auto write = [&](const std::vector<uint8_t>& file)
     { pkzlib::gltf::WriteAll((folder / "Hero/Hero.glb").u8string(), file.data(), file.size()); };
     const std::vector<uint8_t> first = pkzlib::gltf::ReadAll((folder / "Hero/Hero.glb").u8string());
@@ -669,7 +638,6 @@ void Folders()
     RZModelFiles::Build(folder, 7, "Same", &(built = {}));
     Check(built.changed.empty(), "another description counts as a changed mesh");
 
-    // A mesh that was changed, with everything else as it was
     RZModelScene scene = SceneOf(game);
     scene.parts[0].vertices[3].position[1] += .5f;
     const std::vector<uint8_t> glb = scene.ToGlb(skeleton);
@@ -686,7 +654,6 @@ void Folders()
     };
     Check(checksum(edited) != checksum(game) && checksum(same) == checksum(game), "a changed mesh needs another checksum");
 
-    // What somebody changed stays, and what is gone comes back
     fs::remove(folder / "Hero/Body.chunk");
     RZModelFiles::Rip(game, "Rig", {"Hero"}, folder);
     Check(pkzlib::gltf::ReadAll((folder / "Hero/Hero.glb").u8string()) == glb, "a changed file is written over");
@@ -694,7 +661,6 @@ void Folders()
     for (const auto& entry : fs::recursive_directory_iterator(folder))
         Check(entry.path().extension() != ".part", "a file is there by halves");
 
-    // Another picture, then one of another size
     for (const uint32_t size : {64u, 128u})
     {
         const std::vector<uint8_t> dds = PictureOf(size, 200, 4);
@@ -708,7 +674,6 @@ void Folders()
                   RZTexture::PostLoadCRC(texture.BuildTextureData().data, false), "the texture has a wrong checksum");
     }
 
-    // What is not in the package is said, and failures say which file it is
     const auto messageFor = [&](const std::string& text)
     {
         pkzlib::gltf::WriteAll((folder / "Hero/Hero.glb").u8string(), text.data(), text.size());
@@ -730,7 +695,6 @@ void Folders()
     Check(wrong("Rig", "0x1234").find("0x1234") != std::string::npos, "a wrong CRC needs its number");
     Check(wrong("Rig", "Hero[Hi]").find("twice") != std::string::npos, "a model is there twice");
     Check(!fs::exists(root / "none"), "a failed rip leaves files behind");
-    // Another resource with the same file
     const PKPackage other = Reopen(BuildPackage(5, "Other", {textures, bones,
         {Gen_GeometryLibrary, 3, {MakeResource(kModelType, "Hero[Lo]", model.geometry, model.buffers)}}}));
     Check(ErrorOf([&] { RZModelFiles::Rip(other, "Rig", {"Hero[Lo]"}, folder); }).find("Hero[Lo]") != std::string::npos,

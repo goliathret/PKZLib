@@ -13,7 +13,6 @@ namespace
 {
 constexpr size_t kSubModelSize = 80, kSubModelCRC = 64;
 
-// The order in which the game needs them: a material looks for its textures only once, when it is loaded.
 struct LibraryType
 {
     uint32_t type, id;
@@ -25,8 +24,7 @@ constexpr LibraryType kLibraries[] = {
     {kCMResourceType_Hierarchy, Gen_HierarchyLibrary, 3},
 };
 
-using Key = std::pair<uint32_t, uint32_t>; // type and CRC
-// A CRC can stand there more than once, for different languages.
+using Key = std::pair<uint32_t, uint32_t>;
 using Records = std::map<Key, std::vector<const CMChunk*>>;
 
 uint32_t Word(const CMChunk& chunk, size_t at)
@@ -76,7 +74,7 @@ std::set<uint32_t> TextureCRCs(const CMChunk& record)
             throw std::runtime_error("a material has no data");
         for (const auto& sampler : CMChunkMaterialInfo::Parse(*info).samplers)
         {
-            if (sampler.crc) // without one, the game puts a texture in
+            if (sampler.crc)
                 crcs.insert(sampler.crc);
         }
     }
@@ -124,7 +122,6 @@ std::vector<RZModelCopy::Model> RZModelCopy::List(const PKPackage& package)
                 continue;
             for (const CMChunk* mesh : child.FindChildren(Geo_GeomMesh))
             {
-                // Behind the 48 bytes of a mesh stand the bones that its vertices count from.
                 for (size_t at = 48; at < mesh->data.size(); at += sizeof(uint32_t))
                     model.bones = std::max(model.bones, Word(*mesh, at) + 1);
                 if (!model.lods)
@@ -170,7 +167,6 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
     if (isTaken(records) || std::any_of(parents.begin(), parents.end(), isTaken))
         throw std::runtime_error("a model with the name " + options.name + " is there already");
 
-    // Everything that the model needs, the model first.
     std::vector<Key> open{wanted};
     std::set<Key> seen{wanted};
     std::map<uint32_t, std::vector<const CMChunk*>> taken;
@@ -209,7 +205,7 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
                     need(reference.type, reference.crc);
             }
             const CMChunk* texture = record->FindChild(Texture);
-            if (texture && (!texture->children.empty() || !texture->data.empty())) // later games have a second offset there
+            if (texture && (!texture->children.empty() || !texture->data.empty()))
                 throw std::runtime_error("textures in two parts are not supported");
             if (key.first != kCMResourceType_Geometry)
                 continue;

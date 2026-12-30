@@ -110,7 +110,7 @@ CMChunk RZHierarchy::Build() const
     std::vector<CMTransforms> bind;
     for (const Bone& bone : bones)
         bind.push_back(bone.bind);
-    WorldPose(bind); // says so if a bone has no place
+    WorldPose(bind);
     std::vector<BUMatrix> inverse(bones.size());
     for (size_t i = 0; i < bones.size(); ++i)
     {

@@ -1,4 +1,3 @@
-// Takes models out of packages and makes packages for mods of them.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -51,7 +50,6 @@ int List(const PKPackage& package, const std::string& filter)
     {
         if (model.name.find(filter) == std::string::npos)
             continue;
-        // Some models of the game were made from others and still have their name. The game does not find those by it.
         const std::string plain = model.name.substr(0, model.name.find('['));
         const bool hasOwnName = BUCRC().Generate(plain.c_str()) == model.crc ||
                                 BUCRC().Generate(model.name.c_str()) == model.crc;

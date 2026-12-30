@@ -29,8 +29,6 @@ else:
 empty = struct.pack(">4I", 0, 12, 0xa90612c0, 12)
 assert decode_params(empty, {}, {})["parameterType"] == "Empty"
 
-# A scalar gap stops the sequential parser but the EventBlock descriptor
-# still points directly to a typed action.
 gap = bytearray(data[:60] + bytes(4) + data[60:])
 struct.pack_into(">I", gap, 12, 72)
 struct.pack_into(">HH", gap, 56, 8, 0)
@@ -41,7 +39,6 @@ assert encode(mixed) == gap
 struct.pack_into(">HH", gap, 56, 0xffff, 0)
 assert decode_params(gap, names, {})["records"][0]["action"] is None
 
-# Named word arrays may precede more nested records.
 interleaved = struct.pack(">12I", 1, 16, 4, 44, 0x40002, 7, 12, 20, 5, 0, 9, 3)
 layouts = {**names, "0x00000004": "SyncObjGroup", "0x00000005": "PatrolPointNextPatrolPoint"}
 region = dict(format="parameters-v6", **decode_params(interleaved, layouts, {}))
@@ -53,7 +50,6 @@ inferred = decode_params(interleaved, {"0x00000005": "PatrolPointNextPatrolPoint
 assert inferred["regions"][0]["inferred"]
 assert encode(dict(format="parameters-v6", **inferred)) == interleaved
 
-# A relative offset into an opaque tail alone is insufficient evidence.
 invalid = bytearray(interleaved)
 struct.pack_into(">I", invalid, 16, 0x40001)
 assert decode_params(invalid, names, {})["unparsed"]

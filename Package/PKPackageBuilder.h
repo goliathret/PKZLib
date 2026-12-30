@@ -89,8 +89,6 @@ private:
         };
         for (const Slot& slot : kOrder)
         {
-            // Keep existing non-logic builds unchanged. EOT logic packages
-            // carry an environment library and omit unused texture libraries.
             if (slot.id == Gen_EnvironmentLibrary && gameObjects.empty())
                 continue;
             if (slot.id == Gen_TextureLibrary && textures.empty() && !gameObjects.empty())

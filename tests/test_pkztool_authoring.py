@@ -127,7 +127,6 @@ def test_pictures(tool, directory):
         return read_png(directory / f"{name}.png")
 
     expect_near("The colour", pixel(extract("Color"), 60, 60), (200, 0, 0, 255))
-    # The game has X of a normal map in alpha and Y in green.
     expect_near("The normal map", pixel(extract("Bumps"), 30, 30), (255, 180, 0, 40))
     icons = extract("Icons")
     expect_near("The first icon", pixel(icons, 16, 16), (200, 0, 0, 255))

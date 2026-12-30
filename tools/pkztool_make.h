@@ -240,8 +240,6 @@ namespace pkztool
             }
             else if (t[0] == "strings" && t.size() >= 2)
             {
-                // base: the file of the first language, for what this one leaves out. achievements: a file of rexglue,
-                // whose rows come first, with this prefix.
                 StringFile file{ find(t[1]), {}, 0x1F, b.stringTables.size(), {}, {}, {} };
                 for (size_t i = 2; i < t.size(); ++i)
                 {
@@ -256,7 +254,6 @@ namespace pkztool
                     else
                         file.table = t[i];
                 }
-                // Reserve the library slot now, even if the default table name is declared later.
                 b.stringTables.emplace_back();
                 stringFiles.push_back(std::move(file));
             }
@@ -280,7 +277,7 @@ namespace pkztool
             {
                 std::string name = t[4];
                 for (size_t i = 5; i < t.size(); ++i)
-                    name += ' ' + t[i];  // some names in the game have a space
+                    name += ' ' + t[i];
                 b.textures.push_back(sources.CopyTexture(find(t[3]), name, t[1]));
             }
             else if (t[0] == "texture" && t.size() >= 4 && t[2] == "dds")
@@ -307,8 +304,6 @@ namespace pkztool
                 }
                 b.textures.push_back(RZTexture::FromDds(t[1], bytes, baseLevelOnly, color, scale));
             }
-            // texture <name> png <picture>, atlas <columns> <cells> <folder>, key <raised> <pressed> <width> <height>
-            // <top> <foot>, or dimred <package> <texture> <picture>, then the options of PictureOptions.
             else if (t[0] == "texture" && t.size() >= 4)
             {
                 const std::string& source = t[2];
@@ -341,7 +336,6 @@ namespace pkztool
                     image = DimRed(sources.GetPicture(find(t[3]), t[4]), BUImage::Load(find(t[5])), gain);
                 b.textures.push_back(TextureFromPicture(t[1], std::move(image), options));
             }
-            // buttons <texture> <table> <prefix of its strings> <list> <folder>: see pkztool_buttons.h
             else if (t[0] == "buttons" && t.size() >= 6)
             {
                 PictureOptions options;
@@ -359,7 +353,6 @@ namespace pkztool
                 b.textures.push_back(TextureFromPicture(t[1], std::move(sheet.image), options));
                 b.stringTables.push_back(MakeTable(rows, t[2], 0x1F));
             }
-            // shine <package> <original suit>...: what the suits below learn from
             else if (t[0] == "shine" && t.size() >= 3)
             {
                 shine.emplace();
@@ -368,7 +361,6 @@ namespace pkztool
                                  sources.GetPicture(find(t[1]), t[i] + "_S[Hi]"));
                 shine->Finish();
             }
-            // suit <name> <package> <original suit> <colour> <normal map>: makes _D, _N and _S
             else if (t[0] == "suit" && t.size() >= 6)
             {
                 if (!shine)

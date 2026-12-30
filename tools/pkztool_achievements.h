@@ -7,12 +7,10 @@
 #include <utility>
 #include <vector>
 
-// Reads the achievements that rexglue writes from an executable (achievements.toml) as rows of a string table.
 namespace pkztool
 {
     using StringRows = std::vector<std::pair<std::string, std::string>>;
 
-    // The text between quotes, or the plain value.
     inline std::string TomlValue(const std::string& text)
     {
         if (text.empty() || text[0] != '"')
@@ -31,7 +29,6 @@ namespace pkztool
         return out;
     }
 
-    // <prefix><id>_NAME, _DESC, _LOCKED and _SCORE for each achievement.
     inline StringRows LoadAchievements(const std::string& path, const std::string& prefix)
     {
         std::ifstream file(path);

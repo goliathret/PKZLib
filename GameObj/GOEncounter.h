@@ -2,7 +2,6 @@
 
 #include "GOTrigger.h"
 
-// Xbox 360 EOT, GenSub_ParamBlock v6. All parameter offsets exclude the block ID.
 namespace GOEncounter
 {
     using GOTrigger::Event;
@@ -108,8 +107,6 @@ namespace GOEncounter
         }
     }
 
-    // Preserve identity, placement and dependency order independently of
-    // the parameter type. Some runtime classes share one parameter layout.
     struct InlineObject
     {
         Object object;
@@ -188,7 +185,6 @@ namespace GOEncounter
         std::vector<Event> onMessage7A3B4EA9;
         std::vector<uint32_t> actionBits;
 
-        // Xbox 0x880C6210 initializes the mask from bit indices.
         uint32_t ActionMask() const
         {
             uint32_t mask = 0;
@@ -211,8 +207,6 @@ namespace GOEncounter
             return static_cast<uint32_t>(total);
         }
 
-        // 0x880C62C0 takes a one-based draw, then resolves the chosen ID
-        // through the engine. Leave RNG and live handle lookup to the host.
         uint32_t NextPoint(uint32_t draw) const
         {
             if (draw == 0)
@@ -229,7 +223,6 @@ namespace GOEncounter
 
         CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
         {
-            // The Xbox point response reserves exactly three handles and flags.
             if (animations.size() > 3)
                 throw std::invalid_argument("Patrol point exceeds three animation slots");
             TotalWeight();
@@ -252,7 +245,6 @@ namespace GOEncounter
                 p.leaf.Append<uint32_t>(link.point);
                 p.leaf.Append<uint32_t>(link.weight);
             }
-            // This single relative reference has a zero count even when populated.
             p.Array(32, 0);
             p.Header(16, 0x8E576D3A);
             p.leaf.Append<uint32_t>(lookAt);

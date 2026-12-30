@@ -1,4 +1,3 @@
-// Takes animations out of packages as files that Blender opens, dices them, and makes packages of them again.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -85,7 +84,6 @@ uint32_t NameOrCRC(const std::string& text)
     return BUCRC().Generate(text);
 }
 
-// By CRC or by name. The CRC of a clip of the game is mostly not the one of its name, so names are compared too.
 uint32_t FindResource(const PKPackage& package, uint32_t type, const std::string& text)
 {
     const uint32_t wanted = NameOrCRC(text);
@@ -121,7 +119,6 @@ float Number(const std::string& text)
     return value;
 }
 
-// The words of a command, one after the other.
 class Words
 {
 public:
@@ -165,7 +162,6 @@ public:
     }
 
 private:
-    // Paths are UTF-8, those of PKPackage are not on Windows.
     static std::vector<uint8_t> ReadFile(const std::string& path)
     {
         std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
@@ -275,7 +271,6 @@ private:
             package, kCMResourceType_HAnim, filter,
             [&](const CMChunk& chunk, const CMChunkResourceHeader& header)
             {
-                // Many names are the same after 63 letters, the CRC keeps the files apart.
                 char crc[16];
                 std::snprintf(crc, sizeof(crc), "_%08X", header.GetCRC());
                 std::string name = header.GetName() + crc;
@@ -300,7 +295,6 @@ private:
         return written ? 0 : 1;
     }
 
-    // Some clips name a skeleton that no package has. Any other with all of their bones is as good.
     void Save(RZAnimScene& scene, const std::string& out)
     {
         const uint32_t wanted = scene.clip.clip.info.hierarchyCRC;
@@ -349,7 +343,6 @@ private:
                                 const std::string material = from.material < geometry.materials.size()
                                                                  ? geometry.materials[from.material].name
                                                                  : "";
-                                // Shells for effects and parts that the game only shows at times.
                                 if (material.compare(0, 4, "VFX_") == 0 || material.find("Hidden") != std::string::npos)
                                     continue;
                                 RZAnimScene::Mesh mesh;
@@ -379,8 +372,6 @@ private:
         if (!isFound)
             throw std::runtime_error("the package of --body does not have this model");
     }
-
-    // ---- edit ----
 
     static bool IsBelow(const RZHierarchy& skeleton, uint32_t parent, uint32_t top)
     {
@@ -505,7 +496,6 @@ private:
                     files.push_back(entry.path().u8string());
             }
         }
-        // The same files make the same package, whatever order the folder has.
         std::sort(files.begin(), files.end());
         if (files.empty())
             throw std::runtime_error("no animations to import");
@@ -550,8 +540,8 @@ private:
 
     const bool isLittle;
     std::map<std::string, PKPackage> packages;
-    std::vector<std::pair<uint32_t, const CMChunk*>> chunks;  // skeletons
-    std::vector<std::pair<RZAnimScene::Mesh, uint32_t>> body; // and how many bones it needs
+    std::vector<std::pair<uint32_t, const CMChunk*>> chunks;
+    std::vector<std::pair<RZAnimScene::Mesh, uint32_t>> body;
 };
 
 int Run(std::vector<std::string> words)

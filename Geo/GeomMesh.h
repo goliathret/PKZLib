@@ -68,7 +68,6 @@ public:
             { "MaterialIdxList",  FieldType::CharArray, offsetof(RZGeomPrim, layout) + offsetof(RZGeomPrimLayout, pui8MaterialIdxList), 4, VersionFlags::Both },
             });
 
-        // Version 10 inserts a word after the vertex format and no longer stores the flags.
         const char* absent = version >= 10 ? "Flags" : "UnknownV10";
         Fields.erase(std::remove_if(Fields.begin(), Fields.end(),
                                     [absent](const Field& f) { return std::strcmp(f.name, absent) == 0; }),

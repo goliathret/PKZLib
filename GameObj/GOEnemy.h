@@ -4,7 +4,6 @@
 
 namespace GOEncounter
 {
-    // BaseEnemyExtraData v6. Xbox 0x880EE428 selects type 12 resource IDs.
     struct EnemyExtraData
     {
         static constexpr uint32_t ClassId = 0x865EDC44;
@@ -16,8 +15,6 @@ namespace GOEncounter
             uint32_t primary1 = UINT32_MAX, primary2 = UINT32_MAX;
             uint32_t secondary1 = UINT32_MAX, secondary2 = UINT32_MAX;
 
-            // Caller supplies a draw in [0, Total()). A forced grunt still
-            // consumes the game's draw. Equal bounds return zero.
             uint32_t Total() const
             {
                 const uint64_t sum = uint64_t(primaryWeight) + secondaryWeight + silentWeight;
@@ -73,7 +70,6 @@ namespace GOEncounter
         }
     };
 
-    // Xbox 0x880F3498 receives message 0x3786C39D via virtual slot +0x20.
     class EnemyRuntime
     {
     public:
@@ -84,7 +80,6 @@ namespace GOEncounter
             virtual uint32_t ResolveObject(uint32_t id) = 0;
             virtual uint32_t DefaultAttackTarget() const = 0;
             virtual void SetAttackTarget(uint32_t handle) = 0;
-            // 0x74B77961 writes the point's action mask at response +0x24.
             virtual uint32_t ReadPatrolPoint(uint32_t handle) = 0;
             virtual uint32_t CurrentState(uint32_t layer) const = 0;
             virtual void RefreshPatrol() = 0;
@@ -100,7 +95,6 @@ namespace GOEncounter
         explicit EnemyRuntime(uint32_t type, Handler handler = Handler::Base)
             : enemyClass(type), handler(handler) {}
 
-        // Xbox 0x880D2C58. Group 18 is the fallback.
         static uint32_t Group(uint32_t type)
         {
             static constexpr uint8_t groups[40] = {
@@ -179,7 +173,6 @@ namespace GOEncounter
             return true;
         }
 
-        // 0x880F3918 removes the head before invoking virtual slot +0x1C8.
         bool DrainOne(Host& host)
         {
             if (!count)

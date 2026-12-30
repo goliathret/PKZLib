@@ -34,7 +34,6 @@ def blocks(data):
 
 
 def test(example, tool, folder):
-    # Moving the arrival list also relocates the action-bit array before the arguments.
     point = bytearray(52)
     struct.pack_into(">4I", point, 0, 77, 48, 0xdca8dfa2, 88)
     for at, destination, count in ((20, 48, 0), (28, 48, 1), (32, 68, 0), (36, 84, 0), (44, 84, 1)):
@@ -54,7 +53,6 @@ def test(example, tool, folder):
     cleared = change(edited, dict(replaceRoutes={route: []}), classes, targets)
     assert cleared[52:] == point[52:]
 
-    # The five sibling arrays precede all action arguments in a v6 spawner.
     buf = bytearray(96)
     struct.pack_into(">4I", buf, 0, 123, 92, 0x32018e95, 92)
     for at in (40, 44, 60, 84, 88):
@@ -71,7 +69,6 @@ def test(example, tool, folder):
     assert len(changed) == 96 + 3 * 32
     assert change(changed, spec, classes, {"next": (99, "Spawner")}) == changed
 
-    # Add a camera with a nested animation, then insert a sibling after it.
     camera = bytearray(buf)
     struct.pack_into(">I", camera, 12, 164)
     struct.pack_into(">HH", camera, 44, 52, 1)
@@ -114,7 +111,6 @@ def test(example, tool, folder):
     ]
     assert edit(data, specs, classes) == data
 
-    # Both directory and post-load copies must point at the relocated chunk.
     def header(at):
         return chunk(0x138e, struct.pack(">6I64s", 42, 4, 31, at, 0, 1, b"Texture"), version=5)
 

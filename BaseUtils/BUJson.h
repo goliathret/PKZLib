@@ -10,7 +10,6 @@
 #include <utility>
 #include <vector>
 
-// A JSON value that keeps the order of its members, enough for glTF and for files that people edit.
 class BUJson
 {
 public:
@@ -28,7 +27,6 @@ public:
     BUJson() = default;
     BUJson(bool value) : type(Type::Bool), number(value) {}
     BUJson(double value) : type(Type::Number), number(value) {}
-    // The shortest text that gives the same float again, so 0.1f is 0.1 and not 0.100000001490116.
     BUJson(float value) : type(Type::Number), number(value), isFloat(true) {}
     BUJson(int value) : type(Type::Number), number(value) {}
     BUJson(uint32_t value) : type(Type::Number), number(value) {}
@@ -57,7 +55,6 @@ public:
     bool AsBool() const { return Expect(Type::Bool).number != 0; }
     double AsNumber() const { return Expect(Type::Number).number; }
     float AsFloat() const { return static_cast<float>(AsNumber()); }
-    // An index or a count. Throws for anything else than a whole number that is not negative.
     uint32_t AsIndex() const
     {
         const double value = AsNumber();
@@ -69,7 +66,6 @@ public:
     const std::vector<BUJson>& Items() const { return Expect(Type::Array).items; }
     const std::vector<Member>& Members() const { return Expect(Type::Object).members; }
 
-    // Returns null when the object does not have the member.
     const BUJson* Find(const std::string& name) const
     {
         for (const Member& member : Expect(Type::Object).members)
@@ -94,7 +90,6 @@ public:
         return *this;
     }
 
-    // With an indent, lists of plain values stay on one line.
     std::string Write(bool pretty = false) const
     {
         std::string out;
@@ -295,11 +290,10 @@ private:
                 throw std::runtime_error("JSON can't hold a number that is not finite.");
             if (number == 0)
             {
-                out += '0'; // and not -0
+                out += '0';
                 return;
             }
             char digits[40];
-            // Whole numbers without an exponent. As 2e+05 an index is no longer one for many programs.
             if (!isFloat && number == std::floor(number) && std::abs(number) < 1e15)
             {
                 out.append(digits, std::to_chars(digits, digits + sizeof(digits), static_cast<int64_t>(number)).ptr);

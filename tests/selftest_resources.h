@@ -352,8 +352,6 @@ namespace selftest
         return info;
     }
 
-    // Retail layout: mesh descriptors in the library tree, buffers in Gen_PostLoadData at the header's data offset.
-    // LOD 0 draws material 0 then material 1; LOD 1 draws material 1 only.
     inline PKPackage BuildPostLoadGeometry()
     {
         constexpr uint64_t kDataOffset = 0x4000;

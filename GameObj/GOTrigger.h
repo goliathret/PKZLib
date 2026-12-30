@@ -12,8 +12,6 @@
 
 #include "../Resource/ResourceHeader.h"
 
-// EOT Xbox 360 inline logic objects. Resource IDs, runtime logic IDs and
-// parameter class IDs are distinct namespaces.
 namespace GOTrigger
 {
     constexpr uint32_t Self = 0x80000001;
@@ -61,7 +59,6 @@ namespace GOTrigger
     {
         uint32_t target;
         Action action;
-        // A camera reference is patched after all sibling actions are placed.
         std::vector<uint32_t> words{};
         std::optional<CameraAnimation> camera{};
     };
@@ -73,7 +70,6 @@ namespace GOTrigger
         uint32_t languageMask = 31;
         uint32_t flags = 1;
         uint32_t blockId = PrivateBlock;
-        // Extra (resource type, resource ID) pairs for external dependencies.
         std::vector<std::pair<uint32_t, uint32_t>> references{};
         std::array<float, 16> transform{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         uint32_t parent = UINT32_MAX, parentBone = UINT32_MAX, linkedResource = UINT32_MAX;
@@ -95,8 +91,6 @@ namespace GOTrigger
 
     namespace detail
     {
-        // All descriptor offsets are relative to the descriptor itself.
-        // Parameter offsets exclude the leading block ID.
         struct Parameters
         {
             CMChunk leaf = CMChunk::Leaf(GenSub_ParamBlock, 6, {});

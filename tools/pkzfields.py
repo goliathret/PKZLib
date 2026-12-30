@@ -118,7 +118,6 @@ class Layout:
     def matches(self, chunk: Chunk) -> bool:
         a = self.element.attrib
         if self.dialect == "goliath":
-            # Leaf payloads only: the packer writes an empty container where data is absent.
             if chunk.has_children:
                 return False
             return "version" not in a or chunk.version in {integer(v) for v in a["version"].split(",")}
@@ -277,13 +276,11 @@ class GoliathDecoder:
         self.data = package.data
         self.endian = package.endian
         self.max_records = max_records
-        # Fields of decoded chunks for @0xID.field: the latest per chunk ID, and per (resource, chunk ID).
         self.latest: dict[int, dict[str, Any]] = {}
         self.by_resource: dict[tuple[int, int], dict[str, Any]] = {}
         self.resource: int | None = None
 
     def resource_key(self, chunk: Chunk) -> int | None:
-        # A library resource and its Gen_PostLoadData share the name CRC in their GenSub_ResourceHeader.
         cursor = chunk.parent
         while cursor is not None:
             if cursor.chunk_id in (GENSUB_RESOURCE, GEN_POSTLOADDATA):

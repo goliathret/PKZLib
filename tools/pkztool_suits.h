@@ -12,14 +12,11 @@
 
 #include "../BaseUtils/BUImage.h"
 
-// Maps for redrawn suits of Edge of Time. Their art has no shine that fits the light of the game, so it is learned
-// from the original maps: which colour shines how much.
 namespace pkztool
 {
     class SuitShine
     {
     public:
-        // Learns from one original suit. All of them come before Finish.
         void Learn(const BUImage::Image& diffuse, const BUImage::Image& specular)
         {
             if (diffuse.width != specular.width || diffuse.height != specular.height)
@@ -32,7 +29,6 @@ namespace pkztool
             }
         }
 
-        // Colours that no original suit has shine like the nearest one that is there.
         void Finish()
         {
             std::vector<int> filled;
@@ -65,7 +61,6 @@ namespace pkztool
             }
         }
 
-        // The shine of redrawn art. Webbing, lenses and skin get the strength that they have on the original.
         BUImage::Image Make(const BUImage::Image& diffuse, const BUImage::Image& oldDiffuse,
                             const BUImage::Image& oldSpecular) const
         {
@@ -160,8 +155,6 @@ namespace pkztool
         std::vector<float> table_ = std::vector<float>(kBins);
     };
 
-    // The ear of the original Amazing suit, which the redrawn art leaves out. It is found on the original map and
-    // copied from there into all maps.
     class SuitEar
     {
     public:
@@ -189,7 +182,6 @@ namespace pkztool
                 throw std::runtime_error("there is no ear on the original suit");
             std::vector<uint8_t> island = Flood(open, w, h, { { Median(xs), Median(ys) } });
 
-            // Holes inside belong to it, so it is everything that the border does not reach.
             std::vector<uint8_t> outside(island.size());
             for (size_t i = 0; i < island.size(); ++i)
                 outside[i] = !island[i];
@@ -245,7 +237,6 @@ namespace pkztool
     private:
         static constexpr int kRing = 4;
 
-        // Left, top, width and height of the part of the map that has the ear.
         static std::array<uint32_t, 4> BoxOf(const BUImage::Image& image)
         {
             const uint32_t x0 = uint32_t(0.80 * image.width), y0 = uint32_t(0.17 * image.height);
@@ -287,7 +278,6 @@ namespace pkztool
         std::vector<uint8_t> mask_;
     };
 
-    // Dims the original shine where the redrawn 2099 suit is red. Its emblem is brighter than the old one.
     inline BUImage::Image DimRed(const BUImage::Image& specular, const BUImage::Image& diffuse, float gain)
     {
         BUImage::Image out = specular;

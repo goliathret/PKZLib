@@ -21,7 +21,6 @@ enum Bones
     kArm,
     kHand
 };
-// The parameters of an event: a type, a value and another two words.
 const std::vector<uint8_t> kShot = {0, 0, 0, 16, 1, 2, 3, 4, 0, 0, 0, 16, 5, 6, 7, 8};
 
 void Check(bool condition, const std::string& message)
@@ -30,7 +29,6 @@ void Check(bool condition, const std::string& message)
         throw std::runtime_error(message);
 }
 bool Near(float a, float b, float most = .002f) { return std::abs(a - b) <= most; }
-// Quaternions with the opposite signs are the same turn.
 bool IsSameTurn(const ANValue& a, const ANValue& b, float most = .002f)
 {
     const float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
@@ -62,7 +60,6 @@ template <class Function> bool Rejects(Function function)
     return false;
 }
 
-// A skeleton that was built is the same when it is read again.
 void TestSkeleton(const RZHierarchy& skeleton)
 {
     const RZHierarchy again = RZHierarchy::Load(skeleton.Build(), false);
@@ -88,7 +85,6 @@ void TestSkeleton(const RZHierarchy& skeleton)
     Check(Rejects([&] { unnamed.Build(); }), "A skeleton without a name was accepted.");
 }
 
-// A folder for this run, which goes away again.
 struct Folder
 {
     std::filesystem::path path = std::filesystem::temp_directory_path() / "pkzlib_animation_scene_test";
@@ -115,7 +111,6 @@ std::string Replace(std::string text, const std::string& from, const std::string
     return text.replace(at, from.size(), to);
 }
 
-// A root, an arm a meter above it and a hand another half to the left, which is -x in the game.
 RZHierarchy Rig()
 {
     RZHierarchy rig;
@@ -133,7 +128,6 @@ RZHierarchy Rig()
     }
     return rig;
 }
-// For a second, the root goes a meter to +x and the arm turns by 90 degrees around x. The hand has no track.
 CMTransforms PoseAt(Bones bone, float time)
 {
     CMTransforms pose;
@@ -172,7 +166,6 @@ RZAnimScene Scene(bool little)
     clip.bounds.push_back({0, 1, {0, .5f, 0, 3}, {0, .5f, 0, 3}});
     return scene;
 }
-// As the game gets it.
 RZAnimEdit ThroughPackage(const RZAnimEdit& clip)
 {
     const auto bytes = RZAnimEdit::BuildPackage({clip}, 900).Serialize();
@@ -226,7 +219,6 @@ void RoundTrip(const Folder& folder, bool little)
           "The bounds have changed");
 }
 
-// A bone beside the body does not make the sphere around it larger.
 void FarHelper(const Folder& folder)
 {
     const std::string path = folder.File("clip.glb");
@@ -251,7 +243,6 @@ void EditedDescription(const Folder& folder)
     Scene(false).Save(path);
     const std::string original = Read(text);
 
-    // The game shares the parameters of a key, so other parameters may not keep it.
     Write(text, Replace(original, "01020304", "01020305"));
     const RZAnimScene other = RZAnimScene::Load(path);
     Check(other.clip.events[0].key == RZAnimEdit::Event::kOwnParameters, "Changed parameters kept the old key");
@@ -260,7 +251,6 @@ void EditedDescription(const Folder& folder)
     Write(text, Replace(original, "Test Clip", "Other Clip"));
     Check(RZAnimScene::Load(path).clip.crc == CRC("Other Clip"), "A new name did not get its own CRC");
 
-    // Less letters: the bone keeps what is played below the clip.
     Write(text, Replace(original, "\"Arm_L\": \"tr\"", "\"Arm_L\": \"r\""));
     for (const auto& track : RZAnimScene::Load(path).clip.clip.tracks)
         Check(track.boneCRC != CRC("Arm_L") || (track.translation.empty() && !track.rotation.empty()),
@@ -291,8 +281,6 @@ std::string Base64(const std::string& bytes)
     }
     return out;
 }
-// What another program makes of the clip: 24 frames per second that do not start at 0, an armature above, a
-// number after a name, an arm whose rest pose is turned, no hand, and no channels for what stands still.
 void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
 {
     Scene(false).Save(folder.File("clip.glb"));
@@ -304,7 +292,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
         const float time = i / 24.f;
         times.push_back((i + 1) / 24.f);
         const CMTransforms root = PoseAt(kRoot, time), arm = PoseAt(kArm, time);
-        // x has the other sign in glTF, so turns have it in y and z.
         moves.insert(moves.end(), {-root.translation[0], root.translation[1], root.translation[2]});
         const ANValue& r = arm.rotation;
         const ANValue turn = Multiply({r[0], -r[1], -r[2], r[3]}, rest);
@@ -351,7 +338,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
     Check(Near(clip.clip.info.duration, 1), "24 frames per second changed the length");
     CheckMotion(clip, .003f);
 
-    // The same file with more in it: nodes, accessors and data, which the last view has.
     const auto with =
         [&](std::string more, const std::string& nodes, const std::string& accessors, const std::vector<float>& values)
     {
@@ -372,7 +358,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
         Check(Near(moved.clip.info.duration, 1), what + " changes the length");
         CheckMotion(moved, .003f);
     };
-    // Ten seconds of a camera, and of the armature itself, which the game does not know.
     for (const bool isCamera : {true, false})
     {
         std::string more = with(text, ",{\"name\":\"Camera\"}",
@@ -385,7 +370,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
         more = Replace(more, "\"LINEAR\"}]", "\"LINEAR\"},{\"input\":3,\"output\":4}]");
         check(more, isCamera ? 0 : 1, isCamera ? "A camera" : "A moving armature");
     }
-    // An armature that is a meter away, in the matrices of the skin or not.
     for (const float away : {0.f, 1.f})
     {
         std::vector<float> matrices = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -away, 0, 0, 1};
@@ -400,7 +384,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
                        "\"animations\":", "\"skins\":[{\"joints\":[1,0],\"inverseBindMatrices\":3}],\"animations\":");
         check(more, 1, "An armature in another place");
     }
-    // Twice the same skeleton, and a body that can't be read.
     std::string twice = with(text,
                              ",{\"name\":\"Arm_L\"},{\"name\":\"Root\",\"children\":[3]},"
                              "{\"name\":\"Body\",\"mesh\":0,\"skin\":1}",
@@ -422,7 +405,6 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
 
 void HalfTurn()
 {
-    // Exactly half a turn could go either way round, so the way of the frames has to stay.
     for (const float way : {-1.f, 1.f})
     {
         RZAnimEdit clip = Scene(false).clip;
@@ -435,7 +417,6 @@ void HalfTurn()
     }
 }
 
-// Whatever is in a file, reading it ends with a scene or an exception.
 void Damaged(const Folder& folder)
 {
     const std::string path = folder.File("clip.glb");
@@ -460,7 +441,6 @@ void Damaged(const Folder& folder)
         Write(path, bad);
         Rejects([&] { ThroughPackage(RZAnimScene::Load(path).clip); });
     }
-    // The time of the last key, so that the clip would never end.
     const float most = 1e30f, one = 1;
     std::string bad = good;
     const std::string last(reinterpret_cast<const char*>(&one), 4);

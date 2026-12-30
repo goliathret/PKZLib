@@ -246,7 +246,7 @@ void SkinLayouts()
             geometry.meshes.resize(1);
             geometry.meshes[0].positions = {0, 0, 0};
             geometry.meshes[0].normals = {0, 1, 0};
-            geometry.materials.resize(1); // Shader pass does not declare the appended skin inputs.
+            geometry.materials.resize(1);
             auto rig = Rig();
             auto header = CMChunkResourceHeader(source.children[0]);
             const auto skin = RZGeometrySkin::Load(package, header, geometry);
@@ -292,7 +292,7 @@ void MetadataAndByteTranslation()
         stream.Append<uint32_t>(8);
         stream.Append<uint8_t>(0);
         stream.Append<uint8_t>(0);
-        stream.Append<uint16_t>(0x2001); // Current translation, signed bytes.
+        stream.Append<uint16_t>(0x2001);
         stream.Append<int8_t>(127);
         stream.Append<int8_t>(-127);
         stream.Append<int8_t>(0);

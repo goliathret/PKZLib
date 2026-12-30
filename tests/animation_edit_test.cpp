@@ -34,8 +34,6 @@ void PutQuat(CMChunk& data)
         data.Append<int16_t>(0);
     data.Append<int16_t>(32767);
 }
-// Two bones for a second: the root goes from 0 to `distance` along x, the arm stands still at y = 1.
-// Three events: one near the start that needs a sound, one at half a second and one near the end.
 RZAnimEdit Clip(bool little, uint32_t crc, float distance)
 {
     PKPackage package;
@@ -67,7 +65,6 @@ RZAnimEdit Clip(bool little, uint32_t crc, float distance)
         times.Append<uint32_t>(i);
         auto block = CMChunk::Leaf(GenSub_ParamBlock, 6, {});
         block.isLittleEndian = little;
-        // The key, three words that say what follows, and the value.
         for (uint32_t word : {crc * 10 + i, 16u, 0x55u, 16u, i == 0 ? kSoundCRC : 7u})
             block.Append<uint32_t>(word);
         parameters.push_back(std::move(block));
@@ -151,12 +148,10 @@ size_t CountEvents(const RZAnimEdit& edit)
     const CMChunk* list = post.FindChild(HAnim_Events);
     if (!list)
         return edit.events.empty() ? 0 : SIZE_MAX;
-    // One table, and then a block for each row of it.
     const CMChunk* times = list->FindChild(HAnim_EventsHeader);
     const size_t rows = times->data.size() / 12;
     return list->children.size() == rows + 1 && rows == edit.events.size() ? rows : SIZE_MAX;
 }
-// Through a package and its bytes, as a game or a tool gets it.
 RZAnimEdit Again(const RZAnimEdit& edit)
 {
     const auto bytes = RZAnimEdit::BuildPackage({edit}, 900).Serialize();
@@ -187,7 +182,6 @@ void WriteAndRead(bool little)
         Check(Near(pose[0].translation[0], time), "The motion changed on the way");
         Check(Near(pose[1].translation[1], 1), "The still bone moved");
     }
-    // The game takes row and track by the same index, so both have to be in the order of the CRCs.
     const CMChunk post = clip.BuildPostLoad(4096);
     const CMChunk* table = post.FindChild(0x4bc);
     uint32_t before = 0;
@@ -229,7 +223,6 @@ void Merge(bool little)
     once.MergeBones(start, takesRoot, true, true);
     Check(CountEvents(once) == 3 + 4, "An event of the start came at the end too, where no round begins");
     Check(Near(repeats.clip.Sample(Rig(), .75f)[0].translation[0], .5f), "A short part did not start again");
-    // The part has events at 0.1 and 0.5 s, and starts again at 0.5 s.
     Check(CountEvents(repeats) == 3 + 4, "The events of the part did not come along each time");
     for (size_t i = 1; i < repeats.events.size(); ++i)
         Check(repeats.events[i - 1].time <= repeats.events[i].time, "The events are not in order");
@@ -268,19 +261,17 @@ void Cut(bool little)
 }
 void References(bool little)
 {
-    // A sound that only a gone event needs is not loaded for nothing.
     auto clip = Clip(little, 99, 1);
     clip.references.push_back({kSound, kSoundCRC});
     clip = Again(clip);
     Check(clip.references.size() == 1 && clip.references[0].crc == kSoundCRC, "The reference was lost");
     auto both = clip;
-    both.events[2].parameters = both.events[0].parameters; // two gone events with the same sound
+    both.events[2].parameters = both.events[0].parameters;
     both.Cut(.4f, .8f);
     Check(both.references.empty(), "The reference of two gone events is still there");
     clip.Cut(.4f, .8f);
     Check(clip.references.empty(), "The reference of a gone event is still there");
 }
-// The game moves the object by the steps of one bone, from the origin on.
 void Motion(bool little)
 {
     constexpr float kTurn = 1.5707963f;
@@ -291,7 +282,6 @@ void Motion(bool little)
         std::vector<CMTransforms> frames(31);
         for (int i = 0; i <= 30; ++i)
         {
-            // A quarter of a circle to the left, a meter in radius.
             const float angle = kTurn * i / 30;
             frames[i].translation = {std::cos(angle) - 1, 0, std::sin(angle), 0};
             frames[i].rotation = {0, -std::sin(angle / 2), 0, std::cos(angle / 2)};
@@ -302,7 +292,6 @@ void Motion(bool little)
     auto cut = walk();
     cut.Cut(.4f, .8f);
     cut = Again(cut);
-    // The same arc, only shorter.
     for (const float time : {0.f, .2f, .4f})
     {
         const auto pose = cut.clip.Sample(Rig(), time)[0], want = walk().clip.Sample(Rig(), time)[0];
@@ -383,7 +372,6 @@ void Samples(bool little)
 }
 void Unknown(bool little)
 {
-    // Better no clip than one whose events are guessed.
     auto clip = Clip(little, 99, 1);
     auto package = RZAnimEdit::BuildPackage({clip}, 900);
     const std::function<void(CMChunk&)> damage = [&](CMChunk& chunk)
