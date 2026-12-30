@@ -132,6 +132,36 @@ inline int ElemSize(FieldType t, int typeCount)
     }
 }
 
+template<class Visit>
+void ForEachTag(const std::string& body, const std::string& open, Visit visit)
+{
+    size_t pos = 0;
+    while ((pos = body.find(open, pos)) != std::string::npos)
+    {
+        size_t end = body.find("/>", pos);
+        if (end == std::string::npos)
+            end = body.find('>', pos);
+        visit(body.substr(pos, end - pos + 2));
+        pos = end + 1;
+    }
+}
+
+template<class Visit>
+void ForEachElement(const std::string& xml, const std::string& name, Visit visit)
+{
+    const std::string open = "<" + name + " ", close = "</" + name + ">";
+    size_t pos = 0;
+    while ((pos = xml.find(open, pos)) != std::string::npos)
+    {
+        const size_t start = xml.find('>', pos);
+        const size_t end = xml.find(close, start);
+        if (end == std::string::npos)
+            return;
+        visit(Attr(xml.substr(pos, start - pos + 1), "name"), xml.substr(start + 1, end - start - 1));
+        pos = end + close.size();
+    }
+}
+
 inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string& error)
 {
     std::ifstream in(path, std::ios::binary);
@@ -161,82 +191,20 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
     if (!endian.empty())
         out.endian = endian;
 
+    ForEachElement(xml, "enum", [&](const std::string& name, const std::string& body)
+    {
+        ForEachTag(body, "<value ", [&](const std::string& tag)
+                   { out.enums[name][ParseU32(Attr(tag, "value"))] = Attr(tag, "name"); });
+    });
+    ForEachElement(xml, "flagSet", [&](const std::string& name, const std::string& body)
+    {
+        ForEachTag(body, "<bit ", [&](const std::string& tag)
+                   { out.flagSets[name][ParseU32(Attr(tag, "mask"))] = Attr(tag, "name"); });
+        ForEachTag(body, "<value ", [&](const std::string& tag)
+                   { out.flagSets[name][ParseU32(Attr(tag, "value"))] = Attr(tag, "name"); });
+    });
+
     size_t pos = 0;
-    while (true)
-    {
-        auto e0 = xml.find("<enum ", pos);
-        if (e0 == std::string::npos)
-            break;
-        auto e1 = xml.find('>', e0);
-        std::string etag = xml.substr(e0, e1 - e0 + 1);
-        std::string ename = Attr(etag, "name");
-        auto close = xml.find("</enum>", e1);
-        if (close == std::string::npos)
-            break;
-        std::string body = xml.substr(e1 + 1, close - e1 - 1);
-        size_t vp = 0;
-        while (true)
-        {
-            auto v0 = body.find("<value ", vp);
-            if (v0 == std::string::npos)
-                break;
-            auto v1 = body.find("/>", v0);
-            if (v1 == std::string::npos)
-                v1 = body.find('>', v0);
-            std::string vtag = body.substr(v0, v1 - v0 + 2);
-            uint32_t key = ParseU32(Attr(vtag, "value"));
-            std::string label = Attr(vtag, "name");
-            out.enums[ename][key] = label;
-            vp = v1 + 1;
-        }
-        pos = close + 7;
-    }
-
-    pos = 0;
-    while (true)
-    {
-        auto e0 = xml.find("<flagSet ", pos);
-        if (e0 == std::string::npos)
-            break;
-        auto e1 = xml.find('>', e0);
-        std::string etag = xml.substr(e0, e1 - e0 + 1);
-        std::string fname = Attr(etag, "name");
-        auto close = xml.find("</flagSet>", e1);
-        if (close == std::string::npos)
-            break;
-        std::string body = xml.substr(e1 + 1, close - e1 - 1);
-        size_t bp = 0;
-        while (true)
-        {
-            auto b0 = body.find("<bit ", bp);
-            if (b0 == std::string::npos)
-                break;
-            auto b1 = body.find("/>", b0);
-            if (b1 == std::string::npos)
-                b1 = body.find('>', b0);
-            std::string btag = body.substr(b0, b1 - b0 + 2);
-            uint32_t mask = ParseU32(Attr(btag, "mask"));
-            out.flagSets[fname][mask] = Attr(btag, "name");
-            bp = b1 + 1;
-        }
-        bp = 0;
-        while (true)
-        {
-            auto v0 = body.find("<value ", bp);
-            if (v0 == std::string::npos)
-                break;
-            auto v1 = body.find("/>", v0);
-            if (v1 == std::string::npos)
-                v1 = body.find('>', v0);
-            std::string vtag = body.substr(v0, v1 - v0 + 2);
-            uint32_t key = ParseU32(Attr(vtag, "value"));
-            out.flagSets[fname][key] = Attr(vtag, "name");
-            bp = v1 + 1;
-        }
-        pos = close + 10;
-    }
-
-    pos = 0;
     while (true)
     {
         auto c0 = xml.find("<chunk ", pos);
@@ -263,32 +231,22 @@ inline bool LoadSchemaFile(const std::string& path, SchemaSet& out, std::string&
             if (close == std::string::npos)
                 break;
             std::string body = xml.substr(c1 + 1, close - c1 - 1);
-            size_t fp = 0;
-            while (true)
+            ForEachTag(body, "<field ", [&](const std::string& tag)
             {
-                auto f0 = body.find("<field ", fp);
-                if (f0 == std::string::npos)
-                    break;
-                auto f1 = body.find("/>", f0);
-                if (f1 == std::string::npos)
-                    f1 = body.find('>', f0);
-                std::string ftag = body.substr(f0, f1 - f0 + 2);
+                if (!Attr(tag, "struct").empty() || !Attr(tag, "pointsTo").empty())
+                    return;
                 Field f;
-                f.name = Attr(ftag, "name");
-                f.offset = Attr(ftag, "offset");
+                f.name = Attr(tag, "name");
+                f.offset = Attr(tag, "offset");
                 if (f.offset.empty())
                     f.offset = "next";
-                int tc = 1;
-                f.type = ParseType(Attr(ftag, "type"), tc);
-                f.typeCount = tc;
-                f.countExpr = Attr(ftag, "count");
-                f.enumName = Attr(ftag, "enum");
-                f.flagsName = Attr(ftag, "flags");
-                f.ifCond = Attr(ftag, "if");
-                if (Attr(ftag, "struct").empty() && Attr(ftag, "pointsTo").empty())
-                    cs.fields.push_back(std::move(f));
-                fp = f1 + 1;
-            }
+                f.type = ParseType(Attr(tag, "type"), f.typeCount);
+                f.countExpr = Attr(tag, "count");
+                f.enumName = Attr(tag, "enum");
+                f.flagsName = Attr(tag, "flags");
+                f.ifCond = Attr(tag, "if");
+                cs.fields.push_back(std::move(f));
+            });
             pos = close + 8;
         }
         else
@@ -346,7 +304,7 @@ struct Cursor
     const uint8_t* data = nullptr;
     size_t size = 0;
     size_t pos = 0;
-    bool le = true;
+    bool littleEndian = true;
 
     bool Ok(size_t n) const { return pos + n <= size; }
 
@@ -363,7 +321,7 @@ struct Cursor
         uint16_t v;
         std::memcpy(&v, data + pos, 2);
         pos += 2;
-        if (!le)
+        if (!littleEndian)
             v = static_cast<uint16_t>((v >> 8) | (v << 8));
         return v;
     }
@@ -375,7 +333,7 @@ struct Cursor
         uint32_t v;
         std::memcpy(&v, data + pos, 4);
         pos += 4;
-        if (!le)
+        if (!littleEndian)
             v = ((v & 0xFF) << 24) | ((v & 0xFF00) << 8) | ((v & 0xFF0000) >> 8) | ((v >> 24) & 0xFF);
         return v;
     }
@@ -508,7 +466,7 @@ inline void DumpFields(const CMChunk& chunk, const SchemaSet& schema, int indent
     cur.data = chunk.data.data();
     cur.size = chunk.data.size();
     cur.pos = 0;
-    cur.le = chunk.isLittleEndian || schema.endian != "big";
+    cur.littleEndian = chunk.isLittleEndian || schema.endian != "big";
 
     std::map<std::string, uint32_t> ctx;
     ctx["version"] = chunk.GetVersion();
