@@ -6,6 +6,9 @@ namespace GOEncounter
 {
     using GOTrigger::Event;
     using GOTrigger::Object;
+    using GOTrigger::detail::kCameraAnimationClassId;
+    using GOTrigger::detail::kEventBlockClassId;
+    using GOTrigger::detail::kLogicObjectType;
     using GOTrigger::detail::Parameters;
 
     namespace detail
@@ -71,7 +74,7 @@ namespace GOEncounter
             std::vector<Event> Events(size_t offset) const
             {
                 std::vector<Event> result;
-                Array(offset, 20, 0x4F698746, [&](size_t at) {
+                Array(offset, 20, kEventBlockClassId, [&](size_t at) {
                     const size_t arg = Target(at + 16);
                     const uint32_t size = Read(arg);
                     if (Read<uint16_t>(at + 18) || size < 12 || size % 4 || size > total - arg || Read(arg + 8))
@@ -82,7 +85,7 @@ namespace GOEncounter
                     if (event.action == GOTrigger::Action::RegisterCamera && size == 32 && event.words[1])
                     {
                         const size_t nested = Target(arg + 16);
-                        if (Read(nested) != 20 || Read(nested + 4) != 0x95684B29 || Read(nested + 8))
+                        if (Read(nested) != 20 || Read(nested + 4) != kCameraAnimationClassId || Read(nested + 8))
                             throw std::invalid_argument("Invalid camera animation");
                         event.camera = GOTrigger::CameraAnimation{Read(nested + 12), Read(nested + 16)};
                         event.words[1] = 0;
@@ -134,10 +137,10 @@ namespace GOEncounter
             const auto& logic = child(go, GO_Logic);
             const auto& refs = child(go, GenSub_RefResourceArray);
             if (resource.isLittleEndian || info.version != 18 || info.data.size() != 84 ||
-                header.GetRawResourceType() != 0x101 || refs.data.size() % 8)
+                header.GetRawResourceType() != kLogicObjectType || refs.data.size() % 8)
                 throw std::invalid_argument("Unsupported inline object");
             size_t pos = 0;
-            if (info.Read<uint32_t>(pos) != 0x101)
+            if (info.Read<uint32_t>(pos) != kLogicObjectType)
                 throw std::invalid_argument("Expected a logic object");
             Object obj{header.GetCRC(), header.GetName(), header.GetLanguageMask()};
             for (auto& value : obj.transform)

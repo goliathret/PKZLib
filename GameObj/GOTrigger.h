@@ -91,6 +91,10 @@ namespace GOTrigger
 
     namespace detail
     {
+        constexpr uint32_t kEventBlockClassId = 0x4F698746;
+        constexpr uint32_t kCameraAnimationClassId = 0x95684B29;
+        constexpr uint32_t kLogicObjectType = 0x101;
+
         struct Parameters
         {
             CMChunk leaf = CMChunk::Leaf(GenSub_ParamBlock, 6, {});
@@ -131,7 +135,7 @@ namespace GOTrigger
                 Array(offset, events.size());
                 for (const Event& event : events)
                 {
-                    Header(20, 0x4F698746); // EventBlock
+                    Header(20, kEventBlockClassId);
                     leaf.Append<uint32_t>(event.target);
                     arguments.emplace_back(Size(), event);
                     leaf.Append<uint32_t>(0);
@@ -162,7 +166,7 @@ namespace GOTrigger
                 for (const auto& camera : cameras)
                 {
                     Array(camera.first, 0);
-                    Header(20, 0x95684B29);
+                    Header(20, kCameraAnimationClassId);
                     leaf.Append<uint32_t>(camera.second.field0C);
                     leaf.Append<uint32_t>(camera.second.field10);
                 }
@@ -178,11 +182,11 @@ namespace GOTrigger
                 object.name.empty() || object.name.size() >= 64 || object.name.find('\0') != std::string::npos)
                 throw std::invalid_argument("Invalid GameLogic object identity");
             CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
-            resource.insert(CMChunkResourceHeader::Build(object.id, 0x101, object.languageMask, 0, 0,
+            resource.insert(CMChunkResourceHeader::Build(object.id, kLogicObjectType, object.languageMask, 0, 0,
                                                          UINT32_MAX, object.name));
             auto& go = resource.insert(CMChunk::Container(GO_Header, 2));
             auto& info = go.insert(CMChunk::Container(GO_Type, 1)).insert(CMChunk::Leaf(GO_Type_Info, 18, {}));
-            info.Append<uint32_t>(0x101);
+            info.Append<uint32_t>(kLogicObjectType);
             for (float value : object.transform)
                 info.Append<float>(value);
             info.Append<uint32_t>(object.flags);
