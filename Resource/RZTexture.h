@@ -226,9 +226,10 @@ public:
 
     static uint32_t PostLoadCRC(const std::vector<uint8_t>& textureData, bool littleEndian)
     {
-        const uint32_t crc = BUCRC().GenerateRaw(textureData.data(), textureData.size());
-        return littleEndian ? crc
-                            : (crc >> 24) | ((crc >> 8) & 0xFF00u) | ((crc << 8) & 0xFF0000u) | (crc << 24);
+        uint32_t crc = BUCRC().GenerateRaw(textureData.data(), textureData.size());
+        if (!littleEndian)
+            CMChunk::ByteSwap(&crc, sizeof(crc));
+        return crc;
     }
 
 private:
