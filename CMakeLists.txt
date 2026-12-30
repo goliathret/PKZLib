@@ -59,6 +59,7 @@ add_library(pkzlib_animation STATIC
     Resource/RZModelCopy.cpp
     Resource/RZAnimScene.cpp
     Resource/RZModelFiles.cpp
+    Resource/RZModelFit.cpp
     Resource/RZModelScene.cpp
     Resource/detail/GltfFile.cpp
     Resource/detail/GltfSkeleton.cpp
@@ -180,6 +181,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_fit_atlas_test tests/fit_atlas_test.cpp)
     target_link_libraries(pkzlib_fit_atlas_test PRIVATE pkzlib)
     add_test(NAME pkzlib_fit_atlas COMMAND pkzlib_fit_atlas_test)
+
+    add_executable(pkzlib_model_fit_test tests/model_fit_test.cpp)
+    target_link_libraries(pkzlib_model_fit_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_model_fit COMMAND pkzlib_model_fit_test)
 
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)
