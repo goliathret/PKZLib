@@ -50,23 +50,6 @@ namespace XenosTexture
             return size_t((width + bd - 1) / bd) * ((height + bd - 1) / bd) * f.BytesPerBlock();
         }
 
-        template <typename Visit>
-        void ForEachBlock(uint32_t width, uint32_t height, const D3DFormat& f, Visit visit)
-        {
-            const uint32_t bd = f.BlockDim();
-            const uint32_t bpb = f.BytesPerBlock();
-            if (!bpb)
-                throw std::runtime_error(std::string("XenosTexture: unsupported format ") + f.Name());
-            const uint32_t blocksW = (width + bd - 1) / bd;
-            const uint32_t blocksH = (height + bd - 1) / bd;
-            const uint32_t pitch = rex::align(blocksW, xenos::kTextureTileWidthHeight);
-            const uint32_t bpbLog2 = Log2(bpb);
-            for (uint32_t y = 0; y < blocksH; ++y)
-                for (uint32_t x = 0; x < blocksW; ++x)
-                    visit((size_t(y) * blocksW + x) * bpb,
-                          f.tiled ? TiledOffset2D(x, y, pitch, bpbLog2) : (size_t(y) * pitch + x) * bpb);
-        }
-
         int SquishFlags(const D3DFormat& f)
         {
             switch (f.format)
@@ -221,7 +204,10 @@ namespace XenosTexture
                                      const D3DFormat& f)
     {
         const uint32_t bpb = layout.bytesPerBlock;
-        std::vector<uint8_t> out(level < layout.levels.size() ? LevelSize(layout, level) : 0);
+        const size_t bytes = level < layout.levels.size() ? LevelSize(layout, level) : 0;
+        if (bytes > size)
+            throw std::runtime_error("XenosTexture: GPU data shorter than its layout");
+        std::vector<uint8_t> out(bytes);
         ForEachLevelBlock(layout, level, face, f, [&](size_t linear, size_t surface) {
             if (surface > size || size - surface < bpb)
                 throw std::runtime_error("XenosTexture: GPU data shorter than its layout");
@@ -243,81 +229,6 @@ namespace XenosTexture
             std::memcpy(gpu.data() + surface, linear.data() + source, bpb);
             SwapEndian(gpu.data() + surface, bpb, f.endian);
         });
-    }
-
-    std::vector<uint8_t> Untile(const uint8_t* data, size_t size, uint32_t width, uint32_t height, const D3DFormat& f)
-    {
-        const uint32_t bpb = f.BytesPerBlock();
-        std::vector<uint8_t> out(LinearSize(width, height, f));
-        ForEachBlock(width, height, f, [&](size_t block, size_t surface) {
-            if (surface + bpb > size)
-                throw std::runtime_error("XenosTexture: tiled data shorter than the surface");
-            std::memcpy(out.data() + block, data + surface, bpb);
-            SwapEndian(out.data() + block, bpb, f.endian);
-        });
-        return out;
-    }
-
-    std::vector<uint8_t> Tile(const uint8_t* linear, uint32_t width, uint32_t height, const D3DFormat& f)
-    {
-        const uint32_t bpb = f.BytesPerBlock();
-        std::vector<uint8_t> out(TiledSurfaceSize(width, height, f), 0);
-        ForEachBlock(width, height, f, [&](size_t block, size_t surface) {
-            std::memcpy(out.data() + surface, linear + block, bpb);
-            SwapEndian(out.data() + surface, bpb, f.endian);
-        });
-        return out;
-    }
-
-    namespace
-    {
-        template<typename Visit>
-        void VolumeBlocks(uint32_t width, uint32_t height, uint32_t depth, const D3DFormat& format, Visit visit)
-        {
-            if (!width || !height || !depth || format.BlockDim() != 1 || format.BytesPerBlock() != 4)
-                throw std::runtime_error("XenosTexture: volume decoding currently requires 32-bit pixels");
-            const auto pitch = AlignUp(width, 32), rows = AlignUp(height, 32);
-            for (uint32_t z = 0; z < depth; ++z)
-                for (uint32_t y = 0; y < height; ++y)
-                    for (uint32_t x = 0; x < width; ++x)
-                    {
-                        const size_t surface = format.tiled ?
-                            size_t(texture_util::GetTiledOffset3D(x, y, z, pitch, rows, 2)) :
-                            ((size_t(z) * rows + y) * pitch + x) * 4;
-                        visit(((size_t(z) * height + y) * width + x) * 4, surface);
-                    }
-        }
-    }
-
-    std::vector<uint8_t> UntileVolume(const uint8_t* data, size_t size, uint32_t width, uint32_t height,
-                                       uint32_t depth, const D3DFormat& format)
-    {
-        if (!width || !height || !depth || width > 16384 || height > 16384 || depth > 2048 ||
-            size_t(width) * height * depth * 4 > size)
-            throw std::runtime_error("XenosTexture: invalid or truncated volume");
-        std::vector<uint8_t> linear(size_t(width) * height * depth * 4);
-        VolumeBlocks(width, height, depth, format, [&](size_t destination, size_t source) {
-            if (source > size || size - source < 4)
-                throw std::runtime_error("XenosTexture: volume data is truncated");
-            std::memcpy(linear.data() + destination, data + source, 4);
-            SwapEndian(linear.data() + destination, 4, format.endian);
-        });
-        return linear;
-    }
-
-    std::vector<uint8_t> TileVolume(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
-                                     uint32_t depth, const D3DFormat& format)
-    {
-        if (linear.size() != size_t(width) * height * depth * 4)
-            throw std::runtime_error("XenosTexture: wrong volume pixel count");
-        std::vector<uint8_t> tiled(size_t(AlignUp(width, 32)) * AlignUp(height, 32) * AlignUp(depth, 4) * 4);
-        VolumeBlocks(width, height, depth, format, [&](size_t source, size_t destination) {
-            if (destination > tiled.size() || tiled.size() - destination < 4)
-                throw std::runtime_error("XenosTexture: volume layout exceeds its allocation");
-            std::memcpy(tiled.data() + destination, linear.data() + source, 4);
-            SwapEndian(tiled.data() + destination, 4, format.endian);
-        });
-        return tiled;
     }
 
     std::vector<uint8_t> DecodeRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,

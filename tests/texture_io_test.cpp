@@ -147,8 +147,9 @@ void VolumeRoundTrip()
     data.data.resize(47);
     Check(Rejects([&] { RZTexture::Descriptor::Parse(data); }), "Truncated volume descriptor accepted");
     Check(Rejects([&] {
-              XenosTexture::UntileVolume(bytes.data(), bytes.size(), 16384, 16384, 2048,
-                                         texture.desc.Format());
+              const auto format = texture.desc.Format();
+              const auto layout = XenosTexture::ComputeLayout(16384, 16384, 2048, 1, 1, true, format);
+              XenosTexture::UntileLevel(layout, 0, 0, bytes.data(), bytes.size(), format);
           }),
           "Oversized volume allocation was attempted before checking the data size");
 }

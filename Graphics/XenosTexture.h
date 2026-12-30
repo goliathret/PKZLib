@@ -59,7 +59,6 @@ namespace XenosTexture
         const char* Name() const;
     };
 
-    inline uint32_t AlignUp(uint32_t v, uint32_t a) { return (v + a - 1) / a * a; }
     inline uint32_t Log2(uint32_t v) { uint32_t r = 0; while ((1u << r) < v) ++r; return r; }
 
     uint32_t TiledOffset2D(uint32_t x, uint32_t y, uint32_t pitchBlocks, uint32_t bpbLog2);
@@ -118,15 +117,8 @@ namespace XenosTexture
     Layout ComputeLayout(uint32_t width, uint32_t height, uint32_t depth, uint32_t levels, uint32_t faces, bool volume,
                          const D3DFormat& f, uint32_t xgFlags = 0);
 
-    std::vector<uint8_t> Untile(const uint8_t* data, size_t size, uint32_t width, uint32_t height, const D3DFormat& f);
-    std::vector<uint8_t> Tile(const uint8_t* linear, uint32_t width, uint32_t height, const D3DFormat& f);
-
     std::vector<uint8_t> DecodeRGBA8(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
                                        const D3DFormat& f);
     std::vector<uint8_t> EncodeRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height, const D3DFormat& f);
-    std::vector<uint8_t> UntileVolume(const uint8_t* data, size_t size, uint32_t width, uint32_t height,
-                                       uint32_t depth, const D3DFormat& format);
-    std::vector<uint8_t> TileVolume(const std::vector<uint8_t>& linear, uint32_t width, uint32_t height,
-                                     uint32_t depth, const D3DFormat& format);
     std::vector<uint8_t> ConvertRGBA8ToBGRA8(const uint8_t* rgba, uint32_t width, uint32_t height);
 }
