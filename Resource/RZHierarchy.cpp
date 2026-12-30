@@ -1,5 +1,7 @@
 #include "RZHierarchy.h"
 #include "detail/AnimationReader.h"
+#include <algorithm>
+#include <cstring>
 #include <functional>
 #include <unordered_set>
 
@@ -99,6 +101,67 @@ RZHierarchy RZHierarchy::Load(const PKPackage& package, const CMChunkResourceHea
     if (!resource)
         throw std::runtime_error("Hierarchy resource is missing from the package.");
     return Load(*resource, package.isLittleEndian);
+}
+
+CMChunk RZHierarchy::Build() const
+{
+    if (bones.empty() || bones.size() > 512 || name.empty() || name.size() >= CMChunkResourceHeader::kNameSize)
+        throw std::runtime_error("A skeleton needs a name of up to 63 letters, and 1 to 512 bones.");
+    std::vector<CMTransforms> bind;
+    for (const Bone& bone : bones)
+        bind.push_back(bone.bind);
+    WorldPose(bind); // says so if a bone has no place
+    std::vector<BUMatrix> inverse(bones.size());
+    for (size_t i = 0; i < bones.size(); ++i)
+    {
+        inverse[i] = bones[i].bind.InverseMatrix();
+        for (uint32_t above = bones[i].parent; above != UINT32_MAX; above = bones[above].parent)
+            inverse[i] = inverse[i] * bones[above].bind.InverseMatrix();
+    }
+
+    CMChunk table = CMChunk::Leaf(Hierarchy_Bones, 9, {});
+    table.Append<uint32_t>(static_cast<uint32_t>(bones.size()));
+    table.Append<uint32_t>(centerBone);
+    table.Append<float>(0);
+    std::vector<std::pair<uint32_t, uint32_t>> numbers;
+    for (size_t i = 0; i < bones.size(); ++i)
+        numbers.emplace_back(bones[i].crc, static_cast<uint32_t>(i));
+    std::sort(numbers.begin(), numbers.end());
+    for (const auto& [hash, index] : numbers)
+    {
+        table.Append<uint32_t>(hash);
+        table.Append<uint32_t>(index);
+    }
+    CMChunk poses = CMChunk::Leaf(Hierarchy_BonesTRS, 3, {}), names = CMChunk::Leaf(Hierarchy_BoneNames, 1, {});
+    for (size_t i = 0; i < bones.size(); ++i)
+    {
+        const Bone& bone = bones[i];
+        for (const BUMatrix& matrix : {bone.bind.Matrix(), inverse[i]})
+            for (const auto& column : matrix.m)
+                for (const float x : column)
+                    table.Append<float>(x);
+        table.Append<uint32_t>(bone.parent);
+        for (int k = 0; k < 4; ++k)
+            table.Append<uint32_t>(0);
+        for (int k = 0; k < 3; ++k)
+            poses.Append<float>(bone.bind.translation[k]);
+        for (const float x : bone.bind.rotation)
+            poses.Append<float>(x);
+        for (int k = 0; k < 3; ++k)
+            poses.Append<float>(bone.bind.scale[k]);
+        char text[64] = {};
+        std::memcpy(text, bone.name.data(), std::min(bone.name.size(), sizeof(text) - 1));
+        names.AppendBytes(text, sizeof(text));
+    }
+
+    CMChunk resource = CMChunk::Container(GenSub_Resource, 1);
+    resource.insert(CMChunkResourceHeader::Build(crc, kCMResourceType_Hierarchy, 0x1F, 0, 0, UINT32_MAX, name));
+    CMChunk& hierarchy = resource.insert(CMChunk::Container(Hierarchy, 2));
+    hierarchy.insert(CMChunk::Leaf(Hierarchy_Info, 1, {})).Append<uint32_t>(0);
+    hierarchy.insert(std::move(table));
+    hierarchy.insert(std::move(poses));
+    hierarchy.insert(std::move(names));
+    return resource;
 }
 
 std::vector<BUMatrix> RZHierarchy::WorldPose(const std::vector<CMTransforms>& local) const
