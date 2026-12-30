@@ -1,6 +1,7 @@
 #include "RZModelCopy.h"
 #include "../BaseUtils/BUCRC.h"
 #include "../Geo/MaterialInfo.h"
+#include "../Package/PKChunkBuilders.h"
 #include "ResourceReferences.h"
 #include "detail/ResourcePackage.h"
 #include <algorithm>
@@ -92,11 +93,6 @@ std::vector<uint32_t> PartCRCs(const CMChunk& record)
             crcs.push_back(Word(*parts, sizeof(uint32_t) + i * kSubModelSize + kSubModelCRC));
     }
     return crcs;
-}
-
-bool HasPostLoad(const CMChunkResourceHeader& header)
-{
-    return header.GetDataOffset() && header.GetDataOffset() != UINT32_MAX;
 }
 }
 
@@ -229,14 +225,8 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
             const std::string name = isModel ? options.name : header.GetName();
             Resource& resource = library.resources.emplace_back();
             resource.record = WithHeader(*record, newCRC, name, header.GetDataOffset());
-            if (!HasPostLoad(header))
-                continue;
-            const CMChunk* buffer = source.FindRootAtOffset(header.GetDataOffset());
-            const CMChunk* owner = buffer && buffer->GetMaskedID() == Gen_PostLoadData
-                                       ? buffer->FindChild(GenSub_ResourceHeader) : nullptr;
-            if (!owner || CMChunkResourceHeader(*owner).GetCRC() != header.GetCRC())
-                throw std::runtime_error("the package has no data for " + header.GetName());
-            resource.buffers = WithHeader(*buffer, newCRC, name, 0);
+            if (const CMChunk* buffers = PKChunkBuilders::FindPostLoadData(source, header))
+                resource.buffers = WithHeader(*buffers, newCRC, name, 0);
         }
     }
     result.package = BuildPackage(options.packageId, options.name, std::move(libraries));
