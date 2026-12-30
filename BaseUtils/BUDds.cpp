@@ -301,14 +301,15 @@ namespace BUDds
             return file;
         }
 
+        XenosTexture::D3DFormat BlockFormat(uint32_t fourCC)
+        {
+            return XenosTexture::D3DFormat::Decode(fourCC == kDXT1   ? XenosTexture::kFormat_DXT1
+                                                   : fourCC == kDXT3 ? XenosTexture::kFormat_DXT2_3
+                                                                     : XenosTexture::kFormat_DXT4_5);
+        }
+
         std::vector<uint8_t> DecodeBlocks(const Image& image, const Level& level)
         {
-            uint32_t format = XenosTexture::kFormat_DXT4_5;
-            if (image.fourCC == kDXT1)
-                format = XenosTexture::kFormat_DXT1;
-            else if (image.fourCC == kDXT3)
-                format = XenosTexture::kFormat_DXT2_3;
-
             const size_t sliceSize = LevelSize(level.width, level.height, BlockBytes(image.fourCC));
             if (level.data.size() != sliceSize * level.depth)
                 throw std::runtime_error("BUDds: wrong compressed pixel count");
@@ -319,8 +320,7 @@ namespace BUDds
             {
                 const auto start = level.data.begin() + z * sliceSize;
                 const std::vector<uint8_t> slice(start, start + sliceSize);
-                const auto decoded = XenosTexture::DecodeRGBA8(slice, level.width, level.height,
-                                                                 XenosTexture::D3DFormat::Decode(format));
+                const auto decoded = XenosTexture::DecodeRGBA8(slice, level.width, level.height, BlockFormat(image.fourCC));
                 rgba.insert(rgba.end(), decoded.begin(), decoded.end());
             }
             return rgba;
@@ -444,14 +444,11 @@ namespace BUDds
         ValidateImage(format);
         if (format.fourCC)
         {
-            const uint32_t native = format.fourCC == kDXT1   ? XenosTexture::kFormat_DXT1
-                                    : format.fourCC == kDXT3 ? XenosTexture::kFormat_DXT2_3
-                                                             : XenosTexture::kFormat_DXT4_5;
             std::vector<uint8_t> result;
             for (uint32_t z = 0; z < depth; ++z)
             {
                 auto slice = XenosTexture::EncodeRGBA8(rgba + size_t(z) * width * height * 4, width, height,
-                                                       XenosTexture::D3DFormat::Decode(native));
+                                                       BlockFormat(format.fourCC));
                 result.insert(result.end(), slice.begin(), slice.end());
             }
             return result;
