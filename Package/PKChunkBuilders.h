@@ -70,13 +70,13 @@ namespace PKChunkBuilders
     }
 
     inline CMChunk EmptyLibrary(uint32_t libraryType, uint16_t version, bool littleEndian = false,
-                                bool wideLength = false)
+                                bool wideLength = false, uint32_t count = 0)
     {
         CMChunk lib = CMChunk::Container(libraryType, version, wideLength);
         lib.isLittleEndian = littleEndian;
         CMChunk info = CMChunk::Leaf(GenSub_Info, 1, {}, wideLength);
         info.isLittleEndian = littleEndian;
-        info.Append<uint32_t>(0);
+        info.Append<uint32_t>(count);
         lib.AddChild(std::move(info));
         return lib;
     }
@@ -101,11 +101,11 @@ namespace PKChunkBuilders
         {Gen_GameObjLibrary, 4, true},
     };
 
-    inline CMChunk EmptyLibrary(const LibraryKind& kind)
+    inline CMChunk EmptyLibrary(const LibraryKind& kind, bool littleEndian = false)
     {
-        CMChunk library = EmptyLibrary(kind.type, kind.version);
+        CMChunk library = EmptyLibrary(kind.type, kind.version, littleEndian);
         if (kind.type == Gen_FoliageLibrary)
-            library.insert(CMChunk::Leaf(Foliage_LibraryHeader, 1, std::vector<uint8_t>(12)));
+            library.insert(CMChunk::Leaf(Foliage_LibraryHeader, 1, std::vector<uint8_t>(12))).isLittleEndian = littleEndian;
         return library;
     }
 
@@ -113,9 +113,8 @@ namespace PKChunkBuilders
     {
         if (objects.size() > UINT32_MAX)
             throw std::length_error("Too many game objects");
-        CMChunk lib = CMChunk::Container(Gen_GameObjLibrary, 4);
+        CMChunk lib = EmptyLibrary(Gen_GameObjLibrary, 4, false, false, static_cast<uint32_t>(objects.size()));
         lib.children.reserve(objects.size() + 1);
-        lib.insert(CMChunk::Leaf(GenSub_Info, 1, {})).Append<uint32_t>(static_cast<uint32_t>(objects.size()));
         std::unordered_set<uint32_t> ids;
         for (const CMChunk& obj : objects)
         {

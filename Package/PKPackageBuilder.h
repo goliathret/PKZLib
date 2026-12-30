@@ -19,7 +19,6 @@ class PKPackageBuilder
 public:
     uint32_t packageId = 0;
     std::string packageName;
-    std::string buildStamp;
     std::vector<uint32_t> languages = { 1, 2, 5, 3, 4 };
     std::string exportQuality = "HiRez", exportPlatform = "Xbox360", exportRegion = "WorldWide";
     float lodDistances[4] = { 0.0f, 3.0f, 6.0f, 18.0f };
@@ -71,84 +70,50 @@ private:
         PKPackage pkg;
         pkg.isLittleEndian = isLittleEndian;
         CMChunk root = PKChunkBuilders::Root(isLittleEndian);
-        root.AddChild(PKChunkBuilders::PackageHeader(packageId, buildStamp.empty() ? packageName : buildStamp, "", isLittleEndian));
+        root.AddChild(PKChunkBuilders::PackageHeader(packageId, packageName, "", isLittleEndian));
         root.AddChild(PKChunkBuilders::Languages(languages, isLittleEndian));
         root.AddChild(PKChunkBuilders::ExportContext(exportQuality, exportPlatform, exportRegion, isLittleEndian));
         root.AddChild(PKChunkBuilders::LodDistances(lodDistances[0], lodDistances[1], lodDistances[2], lodDistances[3], isLittleEndian));
 
-        struct Slot { uint32_t id; uint16_t version; };
-        static const Slot kOrder[] = {
-            { Gen_StringTableLibrary, 4 }, { Gen_TextureLibrary, 2 },      { Gen_FontLibrary, 4 },
-            { Gen_TextStyleLibrary, 2 },   { Gen_EnvironmentLibrary, 2 }, { Gen_HierarchyLibrary, 3 },    { Gen_AudioCategoryLibrary, 4 },
-            { Gen_AudioRPCLibrary, 4 },    { Gen_AudioSoundLibrary, 4 },   { Gen_AudioCueLibrary, 4 },
-            { Gen_AudioReverbLibrary, 2 }, { Gen_ParticleLibrary, 4 },     { Gen_HUDLibrary, 4 },
-            { Gen_FoliageLibrary, 4 },     { Gen_CutSceneLibrary, 4 },     { Gen_MotionTrailLibrary, 4 },
-            { Gen_ParamBlockLibrary, 2 },  { Gen_AnimCueLibrary, 2 },      { Gen_AnimTreeLibrary, 2 },
-            { Gen_AnimationGraphLibrary, 2 }, { Gen_CurveLibrary, 1 },     { Gen_ResourcesListLibrary, 1 },
-            { Gen_GameObjLibrary, 4 },
-        };
-        for (const Slot& slot : kOrder)
-        {
-            if (slot.id == Gen_EnvironmentLibrary && gameObjects.empty())
-                continue;
-            if (slot.id == Gen_TextureLibrary && textures.empty() && !gameObjects.empty())
-                continue;
-            if (slot.id == Gen_GameObjLibrary && !gameObjects.empty())
-            {
-                if (isLittleEndian)
-                    throw std::invalid_argument("Xbox game objects require big-endian output");
-                root.insert(PKChunkBuilders::GameObjects(gameObjects));
-                continue;
-            }
-            if (slot.id == Gen_StringTableLibrary)
-            {
-                root.AddChild(RZStringTable::BuildLibrary(stringTables, isLittleEndian));
-                continue;
-            }
-            if (slot.id == Gen_TextureLibrary && !textures.empty())
-            {
-                CMChunk lib = CMChunk::Container(Gen_TextureLibrary, 2);
-                lib.isLittleEndian = isLittleEndian;
-                CMChunk info = CMChunk::Leaf(GenSub_Info, 1, {});
-                info.isLittleEndian = isLittleEndian;
-                info.Append<uint32_t>(static_cast<uint32_t>(textures.size()));
-                lib.AddChild(std::move(info));
-                for (const CMChunk& post : postLoads)
-                    lib.AddChild(RZTexture::BuildLibraryResourceFromHeader(*post.FindChild(GenSub_ResourceHeader)));
-                root.AddChild(std::move(lib));
-                continue;
-            }
-            if (slot.id == Gen_FontLibrary && !fonts.empty())
-            {
-                root.AddChild(RZFont::BuildLibrary(fonts, isLittleEndian));
-                continue;
-            }
-            if (slot.id == Gen_TextStyleLibrary && !textStyles.empty())
-            {
-                root.AddChild(RZTextStyle::BuildLibrary(textStyles, isLittleEndian));
-                continue;
-            }
-            if (slot.id == Gen_HUDLibrary && !windows.empty())
-            {
-                root.AddChild(RZHudWindow::BuildLibrary(windows, isLittleEndian));
-                continue;
-            }
-            CMChunk lib = CMChunk::Container(slot.id, slot.version);
-            lib.isLittleEndian = isLittleEndian;
-            CMChunk info = CMChunk::Leaf(GenSub_Info, 1, {});
-            info.isLittleEndian = isLittleEndian;
-            info.Append<uint32_t>(0);
-            lib.AddChild(std::move(info));
-            if (slot.id == Gen_FoliageLibrary)
-            {
-
-                CMChunk fh = CMChunk::Leaf(Foliage_LibraryHeader, 1, std::vector<uint8_t>(12, 0));
-                fh.isLittleEndian = isLittleEndian;
-                lib.AddChild(std::move(fh));
-            }
-            root.AddChild(std::move(lib));
-        }
+        for (const PKChunkBuilders::LibraryKind& kind : PKChunkBuilders::kLibraries)
+            if (HasLibrary(kind))
+                root.AddChild(BuildLibrary(kind, postLoads));
         pkg.rootChunks.push_back(std::move(root));
         return pkg;
+    }
+
+    bool HasLibrary(const PKChunkBuilders::LibraryKind& kind) const
+    {
+        if (kind.type == Gen_TextureLibrary)
+            return !textures.empty() || gameObjects.empty();
+        if (kind.type == Gen_EnvironmentLibrary)
+            return !gameObjects.empty();
+        return kind.isRequired;
+    }
+
+    CMChunk BuildLibrary(const PKChunkBuilders::LibraryKind& kind, const std::vector<CMChunk>& postLoads) const
+    {
+        if (kind.type == Gen_StringTableLibrary)
+            return RZStringTable::BuildLibrary(stringTables, isLittleEndian);
+        if (kind.type == Gen_FontLibrary && !fonts.empty())
+            return RZFont::BuildLibrary(fonts, isLittleEndian);
+        if (kind.type == Gen_TextStyleLibrary && !textStyles.empty())
+            return RZTextStyle::BuildLibrary(textStyles, isLittleEndian);
+        if (kind.type == Gen_HUDLibrary && !windows.empty())
+            return RZHudWindow::BuildLibrary(windows, isLittleEndian);
+        if (kind.type == Gen_GameObjLibrary && !gameObjects.empty())
+        {
+            if (isLittleEndian)
+                throw std::invalid_argument("Xbox game objects require big-endian output");
+            return PKChunkBuilders::GameObjects(gameObjects);
+        }
+        if (kind.type != Gen_TextureLibrary)
+            return PKChunkBuilders::EmptyLibrary(kind, isLittleEndian);
+
+        CMChunk library = PKChunkBuilders::EmptyLibrary(kind.type, kind.version, isLittleEndian, false,
+                                                        static_cast<uint32_t>(postLoads.size()));
+        for (const CMChunk& post : postLoads)
+            library.AddChild(RZTexture::BuildLibraryResourceFromHeader(*post.FindChild(GenSub_ResourceHeader)));
+        return library;
     }
 };
