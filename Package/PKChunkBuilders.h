@@ -463,7 +463,8 @@ namespace PKChunkBuilders
                                          before.GetName() + (own ? " has none" : " has some"));
             if (own)
             {
-                CMChunkResourceHeader::SetPostLoadDataCRC(header, newSum(*own));
+                const uint32_t given = after.GetPostLoadDataCRC();
+                CMChunkResourceHeader::SetPostLoadDataCRC(header, given == DataChecksum(*own) ? given : newSum(*own));
                 HeaderOf(*own) = header;
                 HeaderOf(chunk) = header;
                 changes.emplace_back(data, std::move(*own));
