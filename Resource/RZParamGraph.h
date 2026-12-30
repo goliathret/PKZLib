@@ -29,7 +29,7 @@ struct RZParamGraph
     std::vector<Edge> edges;
     std::vector<const CMChunk*> parameters;
 
-    static bool IsLayout(const CMChunk& chunk);
+    static bool Matches(const CMChunk& chunk);
     static RZParamGraph Load(const CMChunk& graph);
     const CMChunk* Parameter(uint32_t index) const;
 };

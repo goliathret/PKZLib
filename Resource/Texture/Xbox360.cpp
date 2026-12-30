@@ -201,7 +201,7 @@ std::vector<BUDds::Level> RZTexture::VolumeLevels() const
              desc.depth}};
 }
 
-void RZTexture::SetVolumeLevel(const std::vector<BUDds::Level>& levels)
+void RZTexture::SetVolumeLevels(const std::vector<BUDds::Level>& levels)
 {
     if (levels.size() != 1 || levels[0].width != desc.width || levels[0].height != desc.height ||
         levels[0].depth != desc.depth)
@@ -328,7 +328,7 @@ void RZTexture::SetXboxLevels(const std::vector<BUDds::Level>& levels)
 
     if (desc.IsVolume())
     {
-        SetVolumeLevel(levels);
+        SetVolumeLevels(levels);
         return;
     }
     const uint32_t faces = desc.IsCube() ? 6 : 1;

@@ -18,14 +18,14 @@ using namespace pkzlib::gltf;
 
 namespace
 {
-constexpr float kLongest = 3600, kMostFrames = 100000;
+constexpr float kMaxDuration = 3600, kMaxFrames = 100000;
 constexpr int kFormat = 1;
 constexpr uint32_t kNoBone = UINT32_MAX;
 constexpr float kSameRest = 1e-3f;
 constexpr float kSameLength = .5f;
 constexpr float kSlowestFrame = 1 / 24.f;
 constexpr float kBoundsRoom = .25f;
-constexpr float kLeastBoneRadius = .008f;
+constexpr float kMinBoneRadius = .008f;
 
 std::string NameOf(const RZHierarchy& skeleton, uint32_t crc)
 {
@@ -73,7 +73,7 @@ std::vector<uint8_t> ToBytes(const std::string& text)
 }
 uint32_t Sum(const std::vector<uint8_t>& bytes) { return BUCRC().GenerateRaw(bytes.data(), bytes.size()); }
 
-const char* WhatIs(uint32_t type)
+const char* EventDescription(uint32_t type)
 {
     switch (type)
     {
@@ -172,7 +172,7 @@ RZAnimScene::Mesh DrawBones(const RZHierarchy& skeleton)
         along = along * (1 / length);
         const BUVector3 other = std::abs(along.y) < .9f ? BUVector3(0, 1, 0) : BUVector3(1, 0, 0);
         BUVector3 side = along ^ other;
-        side = side * (std::max(length * .06f, kLeastBoneRadius) / side.Length());
+        side = side * (std::max(length * .06f, kMinBoneRadius) / side.Length());
         const BUVector3 up = along ^ side;
         const std::array<BUVector3, 4> ring = {begin + side, begin + up, begin - side, begin - up};
         for (size_t k = 0; k < 4; ++k)
@@ -382,7 +382,7 @@ public:
     }
 };
 
-std::vector<BUMatrix> WorldOf(const std::vector<Node>& nodes, float time, bool atRest)
+std::vector<BUMatrix> WorldMatrices(const std::vector<Node>& nodes, float time, bool atRest)
 {
     std::vector<BUMatrix> world(nodes.size());
     std::vector<bool> isDone(nodes.size());
@@ -402,11 +402,11 @@ std::vector<BUMatrix> WorldOf(const std::vector<Node>& nodes, float time, bool a
     return world;
 }
 
-float Hundredths(float value) { return std::round(value * 100) / 100; }
+float RoundToHundredths(float value) { return std::round(value * 100) / 100; }
 
 BUJson WriteSphere(const ANValue& sphere) { return BUJson::Array({-sphere[0], sphere[1], sphere[2], sphere[3]}); }
 
-BUJson Describe(const RZAnimScene& scene)
+BUJson WriteDescription(const RZAnimScene& scene)
 {
     const RZAnimEdit& clip = scene.clip;
     const RZAnimInfo& info = clip.clip.info;
@@ -417,7 +417,7 @@ BUJson Describe(const RZAnimScene& scene)
         json.Set("crc", Hex(clip.crc));
     json.Set("duration", info.duration).Set("frame", info.interval);
     json.Set("flags", info.flags).Set("languages", clip.languageMask);
-    if (clip.littleEndian)
+    if (clip.isLittleEndian)
         json.Set("littleEndian", true);
     json.Set("skeleton", Hex(info.hierarchyCRC));
     if (clip.moveBone)
@@ -443,7 +443,7 @@ BUJson Describe(const RZAnimScene& scene)
     for (const RZAnimEdit::Event& event : clip.events)
     {
         BUJson item = BUJson::Object({{"time", event.time}, {"type", Hex(event.type)}});
-        if (const char* what = WhatIs(event.type))
+        if (const char* what = EventDescription(event.type))
             item.Set("what", what);
         if (event.flags)
             item.Set("flags", event.flags);
@@ -463,7 +463,7 @@ BUJson Describe(const RZAnimScene& scene)
     {
         BUJson points = BUJson::Array();
         for (const RZHAnim::Segment& key : track.weights)
-            points.Add(BUJson::Array({key.start, key.end, Hundredths(key.from[0]), Hundredths(key.to[0])}));
+            points.Add(BUJson::Array({key.start, key.end, RoundToHundredths(key.from[0]), RoundToHundredths(key.to[0])}));
         morphs.Set(Hex(track.crc), std::move(points));
     }
     json.Set("morphs", std::move(morphs));
@@ -536,12 +536,12 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
     clip.crc = ParseCRC(json.Find("crc") ? text("crc") : clip.clip.name);
     info.duration = json["duration"].AsFloat();
     info.interval = json["frame"].AsFloat();
-    if (!(info.interval > 0) || info.interval > 1 || !(info.duration > 0) || info.duration > kLongest ||
-        info.duration / info.interval > kMostFrames)
+    if (!(info.interval > 0) || info.interval > 1 || !(info.duration > 0) || info.duration > kMaxDuration ||
+        info.duration / info.interval > kMaxFrames)
         throw std::runtime_error("\"duration\" or \"frame\" is wrong");
     info.flags = index("flags", 0);
     clip.languageMask = index("languages", 0x1F);
-    clip.littleEndian = json.Find("littleEndian") && json["littleEndian"].AsBool();
+    clip.isLittleEndian = json.Find("littleEndian") && json["littleEndian"].AsBool();
     info.hierarchyCRC = ParseCRC(json["skeleton"].AsString());
     if (json.Find("moveBone"))
         clip.moveBone = ParseCRC(text("moveBone"));
@@ -648,14 +648,14 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
     }
 }
 
-struct Moved
+struct AnimatedBone
 {
     uint32_t bone = 0;
     bool translation = false, rotation = false, scale = false;
 };
-std::vector<Moved> ReadBones(const BUJson& json, const RZHierarchy& skeleton)
+std::vector<AnimatedBone> ReadBones(const BUJson& json, const RZHierarchy& skeleton)
 {
-    std::vector<Moved> out;
+    std::vector<AnimatedBone> out;
     for (const auto& [name, channels] : json["bones"].Members())
     {
         const uint32_t crc = ParseCRC(name);
@@ -779,7 +779,7 @@ void RZAnimScene::Save(const std::string& path) const
     json.Set("animations", std::move(animations));
 
     const std::vector<uint8_t> file = out.Finish(json);
-    const std::string description = Describe(*this).Write(true);
+    const std::string description = WriteDescription(*this).Write(true);
     WriteFile(path, file.data(), file.size());
     WriteFile(DescriptionPath(path), description.data(), description.size());
 }
@@ -788,7 +788,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
 {
     RZAnimScene scene;
     const std::string descriptionPath = DescriptionPath(path);
-    std::vector<Moved> moved;
+    std::vector<AnimatedBone> moved;
     try
     {
         const std::vector<uint8_t> text = ReadFile(descriptionPath);
@@ -941,7 +941,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         throw std::runtime_error(path + " has an animation that moves none of the bones.");
 
     const float length = last - first;
-    if (length > kLongest || length / info.interval > kMostFrames)
+    if (length > kMaxDuration || length / info.interval > kMaxFrames)
         throw std::runtime_error(path + " has an animation that is too long.");
     if (length > 0 && std::abs(length - info.duration) > std::max(info.interval, kSlowestFrame) * kSameLength * 1.05f)
     {
@@ -955,7 +955,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     const std::vector<BUMatrix> rest = skeleton.WorldPose(BindPose(skeleton));
     std::vector<BUMatrix> fileRest(count), toGame(count);
     std::vector<bool> isKnown(count);
-    const std::vector<BUMatrix> restNodes = WorldOf(nodes, 0, true);
+    const std::vector<BUMatrix> restNodes = WorldMatrices(nodes, 0, true);
     bool hasNodesBetween = false;
     BUMatrix object;
     for (size_t bone = 0; bone < count; ++bone)
@@ -1018,7 +1018,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     }
 
     std::vector<std::string> missing;
-    for (const Moved& one : moved)
+    for (const AnimatedBone& one : moved)
         if (nodeOf[one.bone] == kNoBone)
             missing.push_back(BoneName(skeleton.bones[one.bone]));
     if (missing.size() == moved.size())
@@ -1062,7 +1062,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         }
         else
         {
-            const std::vector<BUMatrix> world = WorldOf(nodes, time, false);
+            const std::vector<BUMatrix> world = WorldMatrices(nodes, time, false);
             std::vector<BUMatrix> posed(count);
             for (size_t bone = 0; bone < count; ++bone)
             {

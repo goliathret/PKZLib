@@ -18,27 +18,27 @@ constexpr size_t kFrameHeader = 12;
 constexpr size_t kBoundsSize = 36;
 constexpr uint8_t kHasBounds = 1, kHasCamera = 2;
 constexpr uint8_t kLastFrame = 255;
-constexpr size_t kLongestSegment = 255;
+constexpr size_t kMaxSegmentSteps = 255;
 constexpr uint32_t kNoOffset = 0;
-constexpr int kMorphZero = 100, kMorphMost = 200;
+constexpr int kMorphZero = 100, kMorphMax = 200;
 constexpr float kMorphUnit = .01f;
 
-enum Bits : uint16_t
+enum TrackFlags : uint16_t
 {
-    kMoveFrom = 1,
-    kMoveTo = 2,
-    kMoveTimed = 4,
-    kMoveHalf = 8,
+    kTranslationFrom = 1,
+    kTranslationTo = 2,
+    kTranslationTimed = 4,
+    kTranslationHalf = 8,
     kScaleFrom = 16,
     kScaleTo = 32,
     kScaleTimed = 64,
     kScaleHalf = 128,
     kScaleIsOne = 256,
-    kTurnFrom = 512,
-    kTurnTo = 1024,
-    kTurnTimed = 2048,
+    kRotationFrom = 512,
+    kRotationTo = 1024,
+    kRotationTimed = 2048,
     kScaleBits = 0x1F0,
-    kTurnBits = 0xE00,
+    kRotationBits = 0xE00,
 };
 
 ANValue Multiply(const ANValue& a, const ANValue& b)
@@ -66,7 +66,7 @@ uint32_t ToSteps(float time, float interval)
     return static_cast<uint32_t>(std::lround(std::max(time, 0.f) / interval));
 }
 
-Segment At(const std::vector<Segment>& keys, float time)
+Segment FindSegment(const std::vector<Segment>& keys, float time)
 {
     auto next =
         std::upper_bound(keys.begin(), keys.end(), time, [](float t, const Segment& key) { return t < key.start; });
@@ -132,7 +132,7 @@ std::vector<Segment> Slice(const std::vector<Segment>& keys, float start, float 
     return out;
 }
 
-void MoveInTime(std::vector<Segment>& keys, float seconds)
+void ShiftSegments(std::vector<Segment>& keys, float seconds)
 {
     for (Segment& key : keys)
     {
@@ -141,20 +141,20 @@ void MoveInTime(std::vector<Segment>& keys, float seconds)
     }
 }
 
-struct Place
+struct BonePose
 {
     ANValue move{0, 0, 0, 0}, turn{0, 0, 0, 1};
 
-    static Place At(const RZHAnim::Track& track, float time)
+    static BonePose At(const RZHAnim::Track& track, float time)
     {
-        Place place;
+        BonePose place;
         if (!track.translation.empty())
-            place.move = Blend(::At(track.translation, time), time, false);
+            place.move = Blend(::FindSegment(track.translation, time), time, false);
         if (!track.rotation.empty())
-            place.turn = Normalize(Blend(::At(track.rotation, time), time, true));
+            place.turn = Normalize(Blend(::FindSegment(track.rotation, time), time, true));
         return place;
     }
-    Place Back() const
+    BonePose Back() const
     {
         const ANValue turned{-turn[0], -turn[1], -turn[2], turn[3]}, moved = Rotate(turned, move);
         return {{-moved[0], -moved[1], -moved[2], 0}, turned};
@@ -164,7 +164,7 @@ struct Place
         const ANValue turned = Rotate(turn, value);
         return {turned[0] + move[0], turned[1] + move[1], turned[2] + move[2], value[3]};
     }
-    Place operator*(const Place& other) const { return {Apply(other.move), Normalize(Multiply(turn, other.turn))}; }
+    BonePose operator*(const BonePose& other) const { return {Apply(other.move), Normalize(Multiply(turn, other.turn))}; }
 
     void Apply(RZHAnim::Track& track, float duration) const
     {
@@ -199,17 +199,17 @@ void Resample(std::vector<Segment>& keys, float duration, float interval, bool r
         Segment key;
         key.start = i * interval;
         key.end = std::min((i + 1) * interval, duration);
-        key.from = Blend(At(keys, key.start), key.start, rotation);
-        key.to = Blend(At(keys, key.end), key.end, rotation);
+        key.from = Blend(FindSegment(keys, key.start), key.start, rotation);
+        key.to = Blend(FindSegment(keys, key.end), key.end, rotation);
         key.interpolate = true;
         out.push_back(key);
     }
     keys = std::move(out);
 }
 
-constexpr float kMoveTolerance = 1.6e-4f, kTurnTolerance = 5e-5f, kScaleTolerance = 5e-5f;
+constexpr float kTranslationTolerance = 1.6e-4f, kRotationTolerance = 5e-5f, kScaleTolerance = 5e-5f;
 
-constexpr float kFarthestTurn = .09f;
+constexpr float kMinRotationDot = .09f;
 
 float Dot(const ANValue& a, const ANValue& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]; }
 
@@ -235,7 +235,7 @@ std::vector<Segment> Reduce(const std::vector<ANValue>& values, float interval, 
         end = std::max(at + 1, still);
         const auto fits = [&](size_t to)
         {
-            if (rotation && std::abs(Dot(values[at], values[to])) < kFarthestTurn)
+            if (rotation && std::abs(Dot(values[at], values[to])) < kMinRotationDot)
                 return false;
             const Segment piece{at * interval, to * interval, values[at], values[to], true};
             for (size_t i = at + 1; i < to; ++i)
@@ -243,7 +243,7 @@ std::vector<Segment> Reduce(const std::vector<ANValue>& values, float interval, 
                     return false;
             return true;
         };
-        while (end < last && end - at < kLongestSegment && fits(end + 1))
+        while (end < last && end - at < kMaxSegmentSteps && fits(end + 1))
             ++end;
         if (still == last || (still > at && still == end))
         {
@@ -292,7 +292,7 @@ enum class Kind
 
 uint8_t ToMorphByte(float weight)
 {
-    return static_cast<uint8_t>(std::clamp<long>(std::lround(weight / kMorphUnit) + kMorphZero, 0, kMorphMost));
+    return static_cast<uint8_t>(std::clamp<long>(std::lround(weight / kMorphUnit) + kMorphZero, 0, kMorphMax));
 }
 
 int16_t ToInt16(float value, float one)
@@ -351,18 +351,18 @@ std::vector<Key> ToKeys(const std::vector<Segment>& segments, Kind kind, uint32_
         const Quantized from = Quantize(key.from, kind), to = Quantize(key.to, kind);
         if (segment.interpolate && end > key.start && !IsSame(from, to, kind))
             key.steps = end - key.start;
-        while (key.steps > kLongestSegment)
+        while (key.steps > kMaxSegmentSteps)
         {
             Segment whole = segment;
             Key part = key;
-            part.steps = kLongestSegment;
+            part.steps = kMaxSegmentSteps;
             whole.start = key.start * interval;
             whole.end = (key.start + key.steps) * interval;
             whole.from = key.from;
-            part.to = Blend(whole, (key.start + kLongestSegment) * interval, kind == Kind::Rotation);
+            part.to = Blend(whole, (key.start + kMaxSegmentSteps) * interval, kind == Kind::Rotation);
             keys.push_back(part);
-            key.start += kLongestSegment;
-            key.steps -= kLongestSegment;
+            key.start += kMaxSegmentSteps;
+            key.steps -= kMaxSegmentSteps;
             key.from = part.to;
         }
         if (!keys.empty() && keys.back().start == key.start)
@@ -387,27 +387,27 @@ struct Channel
 
     const Key* Take(uint32_t step) { return next < keys.size() && keys[next].start == step ? &keys[next++] : nullptr; }
 
-    uint16_t Marks(const Key& key) const
+    uint16_t FlagsFor(const Key& key) const
     {
         uint16_t bits = 0;
         const Quantized from = Quantize(key.from, kind), to = Quantize(key.to, kind);
         const bool isOne = kind == Kind::Scale && from.isHalf && from.half[0] == 16383 && from.half[1] == 16383 &&
                            from.half[2] == 16383;
         if (key.steps == 0 || !before || !IsSame(*before, from, kind))
-            bits |= Bit(kind, kMoveFrom, kScaleFrom, kTurnFrom) | (isOne ? kScaleIsOne : 0);
+            bits |= Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom) | (isOne ? kScaleIsOne : 0);
         if (key.steps > 0)
-            bits |= Bit(kind, kMoveTo, kScaleTo, kTurnTo);
+            bits |= Bit(kind, kTranslationTo, kScaleTo, kRotationTo);
         if (key.steps > 1)
-            bits |= Bit(kind, kMoveTimed, kScaleTimed, kTurnTimed);
-        const bool writesFrom = (bits & Bit(kind, kMoveFrom, kScaleFrom, kTurnFrom)) && !isOne;
+            bits |= Bit(kind, kTranslationTimed, kScaleTimed, kRotationTimed);
+        const bool writesFrom = (bits & Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom)) && !isOne;
         if (kind != Kind::Rotation && (!writesFrom || from.isHalf) && (key.steps == 0 || to.isHalf))
-            bits |= Bit(kind, kMoveHalf, kScaleHalf, 0);
+            bits |= Bit(kind, kTranslationHalf, kScaleHalf, 0);
         return bits;
     }
 
     void Write(FrameWriter& out, const Key& key, uint16_t bits)
     {
-        const bool isHalf = kind == Kind::Rotation || (bits & Bit(kind, kMoveHalf, kScaleHalf, 0));
+        const bool isHalf = kind == Kind::Rotation || (bits & Bit(kind, kTranslationHalf, kScaleHalf, 0));
         const auto put = [&](const Quantized& value)
         {
             out.Align(isHalf ? 2 : 4);
@@ -419,7 +419,7 @@ struct Channel
                     out.chunk.Append<float>(value.full[i]);
             }
         };
-        if ((bits & Bit(kind, kMoveFrom, kScaleFrom, kTurnFrom)) && !(kind == Kind::Scale && (bits & kScaleIsOne)))
+        if ((bits & Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom)) && !(kind == Kind::Scale && (bits & kScaleIsOne)))
             put(Quantize(key.from, kind));
         if (key.steps > 0)
             put(Quantize(key.to, kind));
@@ -429,12 +429,12 @@ struct Channel
     }
 };
 
-void WriteMarks(FrameWriter& out, uint16_t bits, uint8_t index)
+void WriteTrackFlags(FrameWriter& out, uint16_t bits, uint8_t index)
 {
     uint8_t control = 0;
     if (!(bits & ~kScaleBits))
         control = static_cast<uint8_t>(bits >> 2 | 1);
-    else if (!(bits & ~kTurnBits))
+    else if (!(bits & ~kRotationBits))
         control = static_cast<uint8_t>(bits >> 7 | 2);
     else if (!(bits & ~15))
         control = static_cast<uint8_t>(bits << 2 | 3);
@@ -463,7 +463,7 @@ const CMChunk* FindResource(const CMChunk& chunk, uint32_t crc)
     return nullptr;
 }
 
-std::vector<const RZHAnim::Track*> InTableOrder(const RZHAnim& clip)
+std::vector<const RZHAnim::Track*> SortedTracks(const RZHAnim& clip)
 {
     std::vector<const RZHAnim::Track*> tracks;
     for (const RZHAnim::Track& track : clip.tracks)
@@ -473,7 +473,7 @@ std::vector<const RZHAnim::Track*> InTableOrder(const RZHAnim& clip)
     return tracks;
 }
 
-bool Mentions(const std::vector<uint8_t>& parameters, uint32_t crc, bool little)
+bool ContainsCRC(const std::vector<uint8_t>& parameters, uint32_t crc, bool little)
 {
     for (size_t at = 12; at + 4 <= parameters.size(); at += 4)
     {
@@ -486,7 +486,7 @@ bool Mentions(const std::vector<uint8_t>& parameters, uint32_t crc, bool little)
     return false;
 }
 
-uint16_t ReadMarks(Reader& r)
+uint16_t ReadTrackFlags(Reader& r)
 {
     const uint8_t control = r.U8();
     r.U8();
@@ -504,7 +504,7 @@ uint16_t ReadMarks(Reader& r)
 
 void SkipTrack(Reader& r)
 {
-    const uint16_t bits = ReadMarks(r);
+    const uint16_t bits = ReadTrackFlags(r);
     const auto skip = [&](uint16_t from, uint16_t to, uint16_t timed, size_t align, size_t length, bool one)
     {
         for (const uint16_t bit : {from, to})
@@ -518,10 +518,10 @@ void SkipTrack(Reader& r)
         if ((bits & timed) && (bits & (from | to)))
             r.Skip(1);
     };
-    const bool scaleHalf = bits & kScaleHalf, moveHalf = bits & kMoveHalf, moveByte = bits & 0x2000;
+    const bool scaleHalf = bits & kScaleHalf, moveHalf = bits & kTranslationHalf, moveByte = bits & 0x2000;
     skip(kScaleFrom, kScaleTo, kScaleTimed, scaleHalf ? 2 : 4, scaleHalf ? 6 : 12, bits & kScaleIsOne);
-    skip(kMoveFrom, kMoveTo, kMoveTimed, moveByte ? 1 : moveHalf ? 2 : 4, moveByte ? 3 : moveHalf ? 6 : 12, false);
-    skip(kTurnFrom, kTurnTo, kTurnTimed, 2, 8, false);
+    skip(kTranslationFrom, kTranslationTo, kTranslationTimed, moveByte ? 1 : moveHalf ? 2 : 4, moveByte ? 3 : moveHalf ? 6 : 12, false);
+    skip(kRotationFrom, kRotationTo, kRotationTimed, 2, 8, false);
 }
 } // namespace
 
@@ -534,13 +534,13 @@ RZAnimEdit RZAnimEdit::Load(const PKPackage& package, const CMChunk& resource)
         throw std::runtime_error("Only animations of Edge of Time can be changed.");
     edit.crc = header.GetCRC();
     edit.languageMask = header.GetLanguageMask();
-    edit.littleEndian = package.isLittleEndian;
+    edit.isLittleEndian = package.isLittleEndian;
     const RZAnimInfo& info = edit.clip.info;
     if (info.displacementBone < edit.clip.tracks.size())
         edit.moveBone = edit.clip.tracks[info.displacementBone].boneCRC;
     if (const CMChunk* references = resource.FindChild(GenSub_RefResourceArray))
     {
-        Reader r(references->data, edit.littleEndian);
+        Reader r(references->data, edit.isLittleEndian);
         while (r.at + 8 <= r.data.size())
         {
             const uint32_t type = r.U32();
@@ -550,7 +550,7 @@ RZAnimEdit RZAnimEdit::Load(const PKPackage& package, const CMChunk& resource)
     size_t buffers = 0;
     for (const CMChunk& child : package.FindRootAtOffset(header.GetDataOffset())->children)
     {
-        Reader r(child.data, edit.littleEndian);
+        Reader r(child.data, edit.isLittleEndian);
         switch (child.GetMaskedID())
         {
         case HAnim_Events: edit.ReadEvents(child); break;
@@ -618,7 +618,7 @@ void RZAnimEdit::ReadEvents(const CMChunk& chunk)
         }
         if (!events.empty() || child.version != 2 || child.data.size() % 12 != 0)
             throw std::runtime_error("The events of the animation have an unknown form.");
-        Reader r(child.data, littleEndian);
+        Reader r(child.data, isLittleEndian);
         while (r.at < r.data.size())
         {
             Event event;
@@ -634,7 +634,7 @@ void RZAnimEdit::ReadEvents(const CMChunk& chunk)
     {
         if (parameters[i]->GetMaskedID() != GenSub_ParamBlock || parameters[i]->version != 6)
             throw std::runtime_error("The parameters of an event have an unknown form.");
-        Reader r(parameters[i]->data, littleEndian);
+        Reader r(parameters[i]->data, isLittleEndian);
         events[i].key = r.U32();
         events[i].parameters.assign(r.data.begin() + r.at, r.data.end());
     }
@@ -642,7 +642,7 @@ void RZAnimEdit::ReadEvents(const CMChunk& chunk)
 
 void RZAnimEdit::ReadExtras(const CMChunk& buffer)
 {
-    Reader r(buffer.data, littleEndian);
+    Reader r(buffer.data, isLittleEndian);
     while (r.at < r.data.size())
     {
         const float time = r.F32();
@@ -715,7 +715,7 @@ void RZAnimEdit::KeepBones(const BoneFilter& keep)
 
 void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool repeat, bool withEvents)
 {
-    if (part.littleEndian != littleEndian)
+    if (part.isLittleEndian != isLittleEndian)
         throw std::runtime_error("The animations have different orders of bytes.");
     if (part.clip.info.hierarchyCRC != clip.info.hierarchyCRC)
         throw std::runtime_error("The two animations are for different skeletons.");
@@ -731,8 +731,8 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
             continue;
         RZHAnim::Track merged{track.boneCRC, {}, {}, {}};
         const bool isMoveBone = part.moveBone && track.boneCRC == part.moveBone;
-        const Place whole = Place::At(track, length);
-        Place begin;
+        const BonePose whole = BonePose::At(track, length);
+        BonePose begin;
         for (float at = 0; isInside(at); at += length)
         {
             const float until = std::min(length, duration - at);
@@ -744,7 +744,7 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
             using Keys = std::vector<Segment> RZHAnim::Track::*;
             for (const Keys channel : {&RZHAnim::Track::translation, &RZHAnim::Track::rotation, &RZHAnim::Track::scale})
             {
-                MoveInTime(round.*channel, at);
+                ShiftSegments(round.*channel, at);
                 (merged.*channel).insert((merged.*channel).end(), (round.*channel).begin(), (round.*channel).end());
             }
             if (!repeat || length <= 0)
@@ -774,7 +774,7 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
             {
                 const auto isSame = [&](const Reference& own)
                 { return own.type == reference.type && own.crc == reference.crc; };
-                if (Mentions(event.parameters, reference.crc, littleEndian) &&
+                if (ContainsCRC(event.parameters, reference.crc, isLittleEndian) &&
                     std::none_of(references.begin(), references.end(), isSame))
                     references.push_back(reference);
             }
@@ -783,7 +783,7 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
     }
 }
 
-void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const ANValue& axis, float fromDegrees,
+void RZAnimEdit::RotateBone(const RZHierarchy& skeleton, uint32_t boneCRC, const ANValue& axis, float fromDegrees,
                           float toDegrees)
 {
     const auto bone = std::find_if(skeleton.bones.begin(), skeleton.bones.end(),
@@ -802,7 +802,7 @@ void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const A
         track->translation.push_back({0, duration, rest.translation, rest.translation, false});
     if (track->scale.empty())
         track->scale.push_back({0, duration, rest.scale, rest.scale, false});
-    TurnBone(boneCRC, axis, fromDegrees, toDegrees);
+    RotateBone(boneCRC, axis, fromDegrees, toDegrees);
 
     const uint32_t index = uint32_t(bone - skeleton.bones.begin());
     uint32_t at = skeleton.centerBone;
@@ -825,7 +825,7 @@ void RZAnimEdit::TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const A
     }
 }
 
-void RZAnimEdit::TurnBone(uint32_t boneCRC, const ANValue& axis, float fromDegrees, float toDegrees)
+void RZAnimEdit::RotateBone(uint32_t boneCRC, const ANValue& axis, float fromDegrees, float toDegrees)
 {
     if (!(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] > 0))
         throw std::runtime_error("The axis to turn around has no direction.");
@@ -868,7 +868,7 @@ void RZAnimEdit::Cut(float start, float end)
     for (RZHAnim::Track& track : clip.tracks)
     {
         const bool isMoveBone = moveBone && track.boneCRC == moveBone;
-        const Place first = isMoveBone ? Place::At(track, start) : Place();
+        const BonePose first = isMoveBone ? BonePose::At(track, start) : BonePose();
         track.translation = Slice(track.translation, start, end, false);
         track.rotation = Slice(track.rotation, start, end, true);
         track.scale = Slice(track.scale, start, end, false);
@@ -911,7 +911,7 @@ void RZAnimEdit::DropReferences(const std::vector<Event>& gone)
     const auto isUsedBy = [&](const std::vector<Event>& list, const Reference& reference)
     {
         return std::any_of(list.begin(), list.end(),
-                           [&](const Event& event) { return Mentions(event.parameters, reference.crc, littleEndian); });
+                           [&](const Event& event) { return ContainsCRC(event.parameters, reference.crc, isLittleEndian); });
     };
     references.erase(std::remove_if(references.begin(), references.end(), [&](const Reference& reference)
                                     { return isUsedBy(gone, reference) && !isUsedBy(events, reference); }),
@@ -930,7 +930,7 @@ CMChunk RZAnimEdit::BuildKeyframes() const
     };
     std::vector<std::array<Channel, 3>> tracks;
     std::map<uint32_t, Frame> frames;
-    for (const RZHAnim::Track* track : InTableOrder(clip))
+    for (const RZHAnim::Track* track : SortedTracks(clip))
     {
         tracks.push_back({Channel{Kind::Scale, ToKeys(track->scale, Kind::Scale, last, interval)},
                           Channel{Kind::Translation, ToKeys(track->translation, Kind::Translation, last, interval)},
@@ -949,9 +949,9 @@ CMChunk RZAnimEdit::BuildKeyframes() const
         {
             const uint32_t start = ToSteps(key.start, interval);
             const uint32_t end = std::max(std::min(ToSteps(key.end, interval), last), start + 1);
-            for (uint32_t at = start; at < end; at += kLongestSegment)
+            for (uint32_t at = start; at < end; at += kMaxSegmentSteps)
             {
-                const uint32_t until = std::min<uint32_t>(end, at + kLongestSegment);
+                const uint32_t until = std::min<uint32_t>(end, at + kMaxSegmentSteps);
                 frames[at].morphs.push_back({uint8_t(i), uint8_t(until - at),
                                              ToMorphByte(Blend(key, at * interval, false)[0]),
                                              ToMorphByte(Blend(key, until * interval, false)[0])});
@@ -960,7 +960,7 @@ CMChunk RZAnimEdit::BuildKeyframes() const
     }
 
     CMChunk chunk = CMChunk::Leaf(HAnim_Resource, 5, {});
-    chunk.isLittleEndian = littleEndian;
+    chunk.isLittleEndian = isLittleEndian;
     FrameWriter out(chunk);
     for (const auto& [step, frame] : frames)
     {
@@ -989,11 +989,11 @@ CMChunk RZAnimEdit::BuildKeyframes() const
             uint16_t bits = 0;
             for (size_t k = 0; k < 3; ++k)
                 if ((keys[k] = tracks[i][k].Take(step)))
-                    bits |= tracks[i][k].Marks(*keys[k]);
+                    bits |= tracks[i][k].FlagsFor(*keys[k]);
             if (!bits)
                 continue;
             ++count;
-            WriteMarks(out, bits, static_cast<uint8_t>(i));
+            WriteTrackFlags(out, bits, static_cast<uint8_t>(i));
             for (size_t k = 0; k < 3; ++k)
                 if (keys[k])
                     tracks[i][k].Write(out, *keys[k], bits);
@@ -1002,8 +1002,8 @@ CMChunk RZAnimEdit::BuildKeyframes() const
         for (const std::array<uint8_t, 4>& key : frame.morphs)
             chunk.AppendBytes(key.data(), key.size());
         const uint8_t high = uint8_t(count >> 8), low = uint8_t(count);
-        chunk.data[begin + 4] = littleEndian ? low : high;
-        chunk.data[begin + 5] = littleEndian ? high : low;
+        chunk.data[begin + 4] = isLittleEndian ? low : high;
+        chunk.data[begin + 5] = isLittleEndian ? high : low;
         out.Patch32(begin + 8, static_cast<uint32_t>(chunk.data.size() - begin - kFrameHeader));
     }
     chunk.Append<float>(clip.info.duration);
@@ -1027,9 +1027,9 @@ void RZAnimEdit::SetSamples(uint32_t boneCRC, const std::vector<CMTransforms>& f
         keys = Reduce(values, interval, tolerance, isTurn);
     };
     if (translation)
-        fill(track.translation, &CMTransforms::translation, kMoveTolerance, false);
+        fill(track.translation, &CMTransforms::translation, kTranslationTolerance, false);
     if (rotation)
-        fill(track.rotation, &CMTransforms::rotation, kTurnTolerance, true);
+        fill(track.rotation, &CMTransforms::rotation, kRotationTolerance, true);
     if (scale)
         fill(track.scale, &CMTransforms::scale, kScaleTolerance, false);
     const auto same = std::find_if(clip.tracks.begin(), clip.tracks.end(),
@@ -1061,18 +1061,18 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
     if (ToSteps(clip.info.duration, clip.info.interval) < 1)
         throw std::runtime_error("The animation is shorter than a frame.");
     CMChunk post = CMChunk::Container(Gen_PostLoadData, 1);
-    post.isLittleEndian = littleEndian;
+    post.isLittleEndian = isLittleEndian;
     post.offset = dataOffset;
     const auto leaf = [&](uint32_t id, uint16_t version)
     {
         CMChunk chunk = CMChunk::Leaf(id, version, {});
-        chunk.isLittleEndian = littleEndian;
+        chunk.isLittleEndian = isLittleEndian;
         return chunk;
     };
     if (!events.empty())
     {
         CMChunk list = CMChunk::Container(HAnim_Events, 3);
-        list.isLittleEndian = littleEndian;
+        list.isLittleEndian = isLittleEndian;
         CMChunk times = leaf(HAnim_EventsHeader, 2);
         for (const Event& event : events)
         {
@@ -1103,7 +1103,7 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
         index = 0;
     }
     CMChunk table = leaf(HAnim_BoneCRC, 1);
-    for (const RZHAnim::Track* track : InTableOrder(clip))
+    for (const RZHAnim::Track* track : SortedTracks(clip))
     {
         table.Append<uint32_t>(track->boneCRC);
         table.Append<uint32_t>(index++);
@@ -1120,7 +1120,7 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
     }
     post.children.insert(post.children.begin(),
                          CMChunkResourceHeader::Build(crc, kCMResourceType_HAnim, languageMask, 0, dataOffset,
-                                                      PostLoadCRC(post), clip.name, littleEndian));
+                                                      PostLoadCRC(post), clip.name, isLittleEndian));
     post.ComputeLength();
     return post;
 }
@@ -1128,12 +1128,12 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
 CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
 {
     CMChunk out = CMChunk::Container(GenSub_Resource, 1);
-    out.isLittleEndian = littleEndian;
+    out.isLittleEndian = isLittleEndian;
     out.AddChild(*BuildPostLoad(dataOffset).FindChild(GenSub_ResourceHeader));
     if (!references.empty())
     {
         CMChunk list = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
-        list.isLittleEndian = littleEndian;
+        list.isLittleEndian = isLittleEndian;
         for (const Reference& reference : references)
         {
             list.Append<uint32_t>(reference.type);
@@ -1143,23 +1143,23 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
     }
     uint32_t moveIndex = UINT32_MAX, index = 0;
     CMTransforms moved = clip.info.displacement;
-    for (const RZHAnim::Track* track : InTableOrder(clip))
+    for (const RZHAnim::Track* track : SortedTracks(clip))
     {
         if (moveBone && track->boneCRC == moveBone)
         {
             moveIndex = index;
             const float end = clip.info.duration;
             if (!track->translation.empty())
-                moved.translation = Blend(At(track->translation, end), end, false);
+                moved.translation = Blend(FindSegment(track->translation, end), end, false);
             if (!track->rotation.empty())
-                moved.rotation = Blend(At(track->rotation, end), end, true);
+                moved.rotation = Blend(FindSegment(track->rotation, end), end, true);
             if (!track->scale.empty())
-                moved.scale = Blend(At(track->scale, end), end, false);
+                moved.scale = Blend(FindSegment(track->scale, end), end, false);
         }
         ++index;
     }
     CMChunk info = CMChunk::Leaf(HAnim_Info, 21, {});
-    info.isLittleEndian = littleEndian;
+    info.isLittleEndian = isLittleEndian;
     info.Append<uint32_t>(clip.info.hierarchyCRC);
     info.Append<float>(clip.info.duration);
     info.Append<float>(clip.info.interval);
@@ -1178,7 +1178,7 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
     info.Append<uint32_t>(static_cast<uint32_t>(clip.tracks.size()));
     info.Append<uint32_t>(static_cast<uint32_t>(clip.morphTracks.size()));
     CMChunk header = CMChunk::Container(HAnim_Header, 11);
-    header.isLittleEndian = littleEndian;
+    header.isLittleEndian = isLittleEndian;
     header.AddChild(std::move(info));
     out.AddChild(std::move(header));
     out.ComputeLength();
@@ -1194,14 +1194,14 @@ CMChunk RZAnimEdit::BuildCue() const
 {
     CMChunk cue = CMChunk::Container(GenSub_Resource, 1);
     cue.AddChild(CMChunkResourceHeader::Build(CueCRC(), kCMResourceType_AnimCue, languageMask, 0, 0, 0xFFFFFFFFu,
-                                              clip.name, littleEndian));
+                                              clip.name, isLittleEndian));
     CMChunk needed = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
-    needed.isLittleEndian = littleEndian;
+    needed.isLittleEndian = isLittleEndian;
     needed.Append<uint32_t>(kCMResourceType_HAnim);
     needed.Append<uint32_t>(crc);
     cue.AddChild(std::move(needed));
     CMChunk entries = CMChunk::Leaf(Anim_Cue, 3, {});
-    entries.isLittleEndian = littleEndian;
+    entries.isLittleEndian = isLittleEndian;
     entries.Append<uint32_t>(1);
     entries.Append<uint32_t>(crc);
     entries.Append<uint32_t>(1);
@@ -1215,7 +1215,7 @@ PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_
 {
     if (clips.empty())
         throw std::runtime_error("A package of animations needs at least one.");
-    const bool little = clips.front().littleEndian;
+    const bool little = clips.front().isLittleEndian;
     const auto library = [&](uint32_t id, uint16_t version)
     {
         CMChunk chunk = CMChunk::Container(id, version);
@@ -1236,7 +1236,7 @@ PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_
         for (size_t i = 0; i < clips.size(); ++i)
         {
             const RZAnimEdit& edit = clips[i];
-            if (edit.littleEndian != little)
+            if (edit.isLittleEndian != little)
                 throw std::runtime_error("The animations have different orders of bytes.");
             animations.AddChild(edit.BuildResource(offsets[i]));
             posts.push_back(edit.BuildPostLoad(offsets[i]));

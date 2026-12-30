@@ -273,7 +273,7 @@ private:
     void ReencodePC(const uint8_t* rgba, uint32_t width, uint32_t height);
     void ReplacePC(const BUDds::Image& source);
     std::vector<BUDds::Level> VolumeLevels() const;
-    void SetVolumeLevel(const std::vector<BUDds::Level>& levels);
+    void SetVolumeLevels(const std::vector<BUDds::Level>& levels);
     void ReencodeVolume(const uint8_t* rgba, uint32_t width, uint32_t height);
     void ReplaceLevels(const std::vector<BUDds::Level>& levels);
 

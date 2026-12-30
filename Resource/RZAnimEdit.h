@@ -31,7 +31,7 @@ public:
 
     RZHAnim clip;
     uint32_t crc = 0, languageMask = 0x1F;
-    bool littleEndian = false;
+    bool isLittleEndian = false;
     uint32_t moveBone = 0;
     std::vector<Event> events;
     std::vector<Reference> references;
@@ -47,9 +47,9 @@ public:
 
     void KeepBones(const BoneFilter& keep);
     void MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool repeat = false, bool withEvents = false);
-    void TurnBone(const RZHierarchy& skeleton, uint32_t boneCRC, const ANValue& axis, float fromDegrees,
+    void RotateBone(const RZHierarchy& skeleton, uint32_t boneCRC, const ANValue& axis, float fromDegrees,
                   float toDegrees);
-    void TurnBone(uint32_t boneCRC, const ANValue& axis, float fromDegrees, float toDegrees);
+    void RotateBone(uint32_t boneCRC, const ANValue& axis, float fromDegrees, float toDegrees);
     void Cut(float start, float end);
     void SetSamples(uint32_t boneCRC, const std::vector<CMTransforms>& frames, bool translation, bool rotation,
                     bool scale);

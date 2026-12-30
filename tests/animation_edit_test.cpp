@@ -156,7 +156,7 @@ RZAnimEdit Again(const RZAnimEdit& edit)
 {
     const auto bytes = RZAnimEdit::BuildPackage({edit}, 900).Serialize();
     PKPackage package;
-    package.isLittleEndian = edit.littleEndian;
+    package.isLittleEndian = edit.isLittleEndian;
     package.ReadFromMemory(bytes);
     return RZAnimEdit::Load(package, edit.crc);
 }
@@ -165,7 +165,7 @@ void WriteAndRead(bool little)
 {
     const auto clip = Clip(little, 99, 1);
     const auto back = Again(clip);
-    Check(back.littleEndian == little, "The byte order was not kept");
+    Check(back.isLittleEndian == little, "The byte order was not kept");
     Check(back.clip.info.hierarchyCRC == kRig && Near(back.clip.info.duration, 1), "The info was not kept");
     Check(CountEvents(back) == 3, "The events were lost");
     for (uint32_t i = 0; i < 3; ++i)
@@ -234,7 +234,7 @@ void Merge(bool little)
 void Turn(bool little)
 {
     auto clip = Clip(little, 99, 1);
-    clip.TurnBone(kRoot, {0, 1, 0, 0}, 0, 180);
+    clip.RotateBone(kRoot, {0, 1, 0, 0}, 0, 180);
     clip = Again(clip);
     const auto rig = Rig();
     const auto half = rig.WorldPose(clip.clip.Sample(rig, .5f));
@@ -242,7 +242,7 @@ void Turn(bool little)
     Check(Near(half[0].m[0][0], 0) && Near(std::abs(half[0].m[0][2]), 1), "Half of the turn is not 90 degrees");
     Check(Near(end[0].m[0][0], -1) && Near(end[0].m[2][2], -1), "The turn did not end at 180 degrees");
     Check(Near(end[1].m[3][1], 1), "A bone below did not stay on the axis");
-    Check(Rejects([&] { clip.TurnBone(kHand, {0, 1, 0, 0}, 0, 180); }), "A bone without a track was turned");
+    Check(Rejects([&] { clip.RotateBone(kHand, {0, 1, 0, 0}, 0, 180); }), "A bone without a track was turned");
 }
 void Cut(bool little)
 {
@@ -329,7 +329,7 @@ void TurnAdditive(bool little)
     Check(clip.clip.IsAdditive(), "The flag for additive clips is another one");
     auto rig = Rig();
     rig.bones[2].bind.translation = {1, 2, 3, 0};
-    clip.TurnBone(rig, kHand, {0, 1, 0, 0}, 90, 90);
+    clip.RotateBone(rig, kHand, {0, 1, 0, 0}, 90, 90);
     for (const auto& track : clip.clip.tracks)
         if (track.boneCRC == kHand)
             Check(Near(track.translation[0].from[1], 0) && Near(track.rotation[0].from[1], std::sqrt(.5f)),
@@ -342,9 +342,9 @@ void TurnBounds()
     rig.centerBone = 1;
     const RZAnimEdit::Bounds sphere{0, 1, {1, 2, 3, .5f}, {1, 2, 3, .5f}};
     clip.bounds = {sphere};
-    clip.TurnBone(rig, kHand, {0, 1, 0, 0}, 180, 180);
+    clip.RotateBone(rig, kHand, {0, 1, 0, 0}, 180, 180);
     Check(clip.bounds[0].from == sphere.from, "A hand turned the sphere around the body");
-    clip.TurnBone(rig, kRoot, {0, 1, 0, 0}, 0, 180);
+    clip.RotateBone(rig, kRoot, {0, 1, 0, 0}, 0, 180);
     const ANValue& from = clip.bounds[0].from;
     const ANValue& to = clip.bounds[0].to;
     Check(Near(from[0], 1) && Near(from[2], 3), "The sphere turned before the body");

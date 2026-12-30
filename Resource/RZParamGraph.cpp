@@ -54,7 +54,7 @@ float ReadCoordinate(const CMChunk& chunk, size_t& at)
 }
 }
 
-bool RZParamGraph::IsLayout(const CMChunk& chunk)
+bool RZParamGraph::Matches(const CMChunk& chunk)
 {
     const auto id = chunk.GetMaskedID();
     return id == ParamGraph || id == Graph3D || id == ParamTree;
@@ -62,7 +62,7 @@ bool RZParamGraph::IsLayout(const CMChunk& chunk)
 
 RZParamGraph RZParamGraph::Load(const CMChunk& graph)
 {
-    if (!IsLayout(graph))
+    if (!Matches(graph))
         throw std::runtime_error("Unsupported graph chunk.");
     const bool spatial = graph.GetMaskedID() == Graph3D;
     const bool tree = graph.GetMaskedID() == ParamTree;

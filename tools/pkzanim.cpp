@@ -446,7 +446,7 @@ private:
                 const float from = Number(next()), to = Number(next());
                 ANValue direction{};
                 direction[axis[0] - 'x'] = 1;
-                clip.TurnBone(skeleton, bone, direction, from, to);
+                clip.RotateBone(skeleton, bone, direction, from, to);
             }
             else if (step == "--cut")
             {

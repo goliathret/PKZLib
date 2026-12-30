@@ -142,7 +142,7 @@ RZAnimScene Scene(bool little)
     scene.skeleton = Rig();
     RZAnimEdit& clip = scene.clip;
     clip.Rename("Test Clip");
-    clip.littleEndian = little;
+    clip.isLittleEndian = little;
     clip.moveBone = CRC("Root");
     clip.clip.info.hierarchyCRC = kRig;
     clip.clip.info.duration = 1;
@@ -166,11 +166,11 @@ RZAnimScene Scene(bool little)
     clip.bounds.push_back({0, 1, {0, .5f, 0, 3}, {0, .5f, 0, 3}});
     return scene;
 }
-RZAnimEdit ThroughPackage(const RZAnimEdit& clip)
+RZAnimEdit Reload(const RZAnimEdit& clip)
 {
     const auto bytes = RZAnimEdit::BuildPackage({clip}, 900).Serialize();
     PKPackage package;
-    package.isLittleEndian = clip.littleEndian;
+    package.isLittleEndian = clip.isLittleEndian;
     package.ReadFromMemory(bytes);
     const std::vector<RZAnimEdit> all = RZAnimEdit::LoadAll(package);
     Check(all.size() == 1 && all[0].crc == clip.crc, "The package does not have the clip");
@@ -200,9 +200,9 @@ void RoundTrip(const Folder& folder, bool little)
     scene.Save(path);
     const RZAnimScene again = RZAnimScene::Load(path);
     Check(again.warnings.empty(), "An unchanged file gives warnings");
-    const RZAnimEdit clip = ThroughPackage(again.clip);
+    const RZAnimEdit clip = Reload(again.clip);
     CheckMotion(clip);
-    Check(clip.clip.name == "Test Clip" && clip.crc == scene.clip.crc && clip.littleEndian == little &&
+    Check(clip.clip.name == "Test Clip" && clip.crc == scene.clip.crc && clip.isLittleEndian == little &&
               clip.moveBone == CRC("Root") && clip.clip.info.flags == 2 && Near(clip.clip.info.duration, 1),
           "The file lost what the clip is");
     Check(clip.clip.tracks.size() == 2, "A bone without a track got one");
@@ -334,7 +334,7 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
     const RZAnimScene scene = RZAnimScene::Load(path);
     Check(scene.warnings.empty(), "A file of another program gives the warning: " +
                                       (scene.warnings.empty() ? std::string() : scene.warnings.front()));
-    const RZAnimEdit clip = ThroughPackage(scene.clip);
+    const RZAnimEdit clip = Reload(scene.clip);
     Check(Near(clip.clip.info.duration, 1), "24 frames per second changed the length");
     CheckMotion(clip, .003f);
 
@@ -354,7 +354,7 @@ void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
         Write(path, file);
         const RZAnimScene other = RZAnimScene::Load(path);
         Check(other.warnings.size() == warnings, what + " gives " + number(other.warnings.size()) + " warnings");
-        const RZAnimEdit moved = ThroughPackage(other.clip);
+        const RZAnimEdit moved = Reload(other.clip);
         Check(Near(moved.clip.info.duration, 1), what + " changes the length");
         CheckMotion(moved, .003f);
     };
@@ -412,7 +412,7 @@ void HalfTurn()
         for (int i = 0; i <= 30; ++i)
             frames[i].rotation = Turn(1, way * i * kFrame * kHalfTurn);
         clip.SetSamples(CRC("Root"), frames, true, true, false);
-        const auto pose = ThroughPackage(clip).clip.Sample(Rig(), .5f);
+        const auto pose = Reload(clip).clip.Sample(Rig(), .5f);
         Check(IsSameTurn(pose[kRoot].rotation, Turn(1, way * kHalfTurn / 2)), "Half a turn went the other way");
     }
 }
@@ -439,7 +439,7 @@ void Damaged(const Folder& folder)
         for (size_t i = 0; i <= next(4); ++i)
             bad[next(bad.size())] = char(next(256));
         Write(path, bad);
-        Rejects([&] { ThroughPackage(RZAnimScene::Load(path).clip); });
+        Rejects([&] { Reload(RZAnimScene::Load(path).clip); });
     }
     const float most = 1e30f, one = 1;
     std::string bad = good;
