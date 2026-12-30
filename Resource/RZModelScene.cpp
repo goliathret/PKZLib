@@ -1,5 +1,6 @@
 #include "RZModelScene.h"
 #include "../BaseUtils/BUCRC.h"
+#include "../Formats/ChunkLayouts.h"
 #include "../Geo/MaterialInfo.h"
 #include "detail/GltfSkeleton.h"
 #include "detail/TriangleStrips.h"
@@ -31,8 +32,22 @@ constexpr uint32_t kNormal = 0x2, kTangent = 0x4, kColor = 0x10, kPacked = 0x600
 constexpr uint32_t kUVs = 0x1E0;
 
 constexpr size_t kInfoSphere = 0, kInfoLods = 5, kInfoMeshes = 13, kInfoPalettes = 14;
-constexpr size_t kMeshWords = 12;
+constexpr size_t kMeshWords = PKZFormat::kMeshDescriptorSize / 4;
 constexpr uint32_t kNoShapes = UINT32_MAX;
+
+enum MeshWord : size_t
+{
+    kMaterial,
+    kFirstVertex,
+    kStride,
+    kFormat,
+    kVertexCount,
+    kFirstIndex,
+    kIndexCount,
+    kPaletteSize,
+    kShapeOffset,
+    kInfluences,
+};
 
 uint32_t UVCount(uint32_t format) { return (format & kUVs) >> 5; }
 uint32_t Stride(uint32_t format)
@@ -113,13 +128,13 @@ struct Mesh
     std::vector<uint32_t> words;
     std::vector<uint32_t> palette;
 
-    uint32_t Material() const { return words[0]; }
-    uint32_t VertexOffset() const { return words[1]; }
-    uint32_t Format() const { return words[3]; }
-    uint32_t Vertices() const { return words[4]; }
-    uint32_t FirstIndex() const { return words[5]; }
-    uint32_t Indices() const { return words[6]; }
-    uint32_t ShapeOffset() const { return words[8]; }
+    uint32_t Material() const { return words[kMaterial]; }
+    uint32_t VertexOffset() const { return words[kFirstVertex]; }
+    uint32_t Format() const { return words[kFormat]; }
+    uint32_t Vertices() const { return words[kVertexCount]; }
+    uint32_t FirstIndex() const { return words[kFirstIndex]; }
+    uint32_t Indices() const { return words[kIndexCount]; }
+    uint32_t ShapeOffset() const { return words[kShapeOffset]; }
 };
 
 std::vector<Mesh> ReadMeshes(const CMChunk& lod)
@@ -130,12 +145,12 @@ std::vector<Mesh> ReadMeshes(const CMChunk& lod)
         Mesh mesh;
         for (size_t i = 0; i < kMeshWords; ++i)
             mesh.words.push_back(Word(*chunk, i));
-        for (size_t i = 0; i < mesh.words[7]; ++i)
+        for (size_t i = 0; i < mesh.words[kPaletteSize]; ++i)
             mesh.palette.push_back(Word(*chunk, kMeshWords + i));
         const uint32_t format = mesh.Format();
         if (chunk->version != 8 || (format & kPacked) != kPacked || UVCount(format) > RZModelScene::kMaxUVs ||
             (format & ~(kNormal | kTangent | kColor | kPacked | kSkin | kMorph | kUVs | 1)) ||
-            mesh.words[2] != Stride(format) || mesh.palette.empty())
+            mesh.words[kStride] != Stride(format) || mesh.palette.empty())
             throw std::runtime_error("a mesh has the format " + Hex(format) + ", which is not supported");
         meshes.push_back(std::move(mesh));
     }
@@ -566,10 +581,10 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
         triangles.push_back(number->second);
     }
     Mesh mesh = original;
-    mesh.words[1] = uint32_t(out.vertices.size());
-    mesh.words[5] = uint32_t(out.indices.size() / 2);
+    mesh.words[kFirstVertex] = uint32_t(out.vertices.size());
+    mesh.words[kFirstIndex] = uint32_t(out.indices.size() / 2);
     const std::vector<uint16_t> strips = MakeStrips(triangles);
-    mesh.words[6] = uint32_t(strips.size());
+    mesh.words[kIndexCount] = uint32_t(strips.size());
     std::vector<const PackedVertex*> order;
     std::vector<uint16_t> places(used.size(), kRestart);
     for (const uint16_t index : strips)
@@ -581,7 +596,7 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
         }
         Buffers::Put(out.indices, index == kRestart ? kRestart : places[index], 2);
     }
-    mesh.words[4] = uint32_t(order.size());
+    mesh.words[kVertexCount] = uint32_t(order.size());
 
     std::set<uint32_t> bones;
     uint32_t influences = 1;
@@ -599,11 +614,11 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
         bones.insert(bone);
     mesh.palette.assign(bones.begin(), bones.end());
     if (mesh.palette.size() > 1)
-        mesh.words[3] |= kSkin;
-    mesh.words[2] = Stride(mesh.Format());
-    mesh.words[7] = uint32_t(mesh.palette.size());
-    mesh.words[8] = hasShapes ? out.AddShapes(order, shapes) : kNoShapes;
-    mesh.words[9] = influences;
+        mesh.words[kFormat] |= kSkin;
+    mesh.words[kStride] = Stride(mesh.Format());
+    mesh.words[kPaletteSize] = uint32_t(mesh.palette.size());
+    mesh.words[kShapeOffset] = hasShapes ? out.AddShapes(order, shapes) : kNoShapes;
+    mesh.words[kInfluences] = influences;
     for (const PackedVertex* vertex : order)
     {
         for (const uint32_t word : vertex->words)
