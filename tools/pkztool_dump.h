@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "../BaseUtils/BUDecompress.h"
 #include "../BaseUtils/BUPng.h"
 #include "../Package/PKPackage.h"
 #include "../Resource/RZFont.h"
@@ -76,9 +77,7 @@ namespace pkztool
             std::printf("== %s (crc %08X) font %s v%u:", s.name.c_str(), s.nameCRC, NameOf(names, s.fontCRC).c_str(), s.infoVersion);
             for (size_t off = 0; off + 4 <= s.info.size(); off += 4)
             {
-                uint32_t u = 0;
-                for (size_t k = 0; k < 4; ++k)
-                    u = (u << 8) | s.info[off + k];
+                const uint32_t u = BUDecompress::ReadU32(&s.info[off], true);
                 float f;
                 std::memcpy(&f, &u, 4);
                 if (u < 0x10000u || (f > -1e5f && f < 1e5f && (f > 1e-5f || f < -1e-5f)))
