@@ -12,17 +12,10 @@
 #include "../Package/PKPackage.h"
 #include "../Resource/RZModelPicture.h"
 #include "../Resource/RZTexture.h"
+#include "pkztool_package.h"
 
 namespace pkztool
 {
-    inline PKPackage OpenPackage(const std::string& path, bool littleEndian)
-    {
-        PKPackage package;
-        package.isLittleEndian = littleEndian;
-        package.ReadFromFile(path);
-        return package;
-    }
-
     inline int UnusedTextures(int count, char** paths, bool littleEndian)
     {
         const std::string path = paths[0];

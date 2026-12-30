@@ -6,7 +6,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,6 +18,7 @@
 #include "../Resource/RZTextStyle.h"
 #include "../Resource/RZTexture.h"
 #include "pkztool_achievements.h"
+#include "pkztool_package.h"
 
 namespace pkztool
 {
@@ -128,19 +128,14 @@ namespace pkztool
     private:
         const PKPackage& Get(const std::string& path)
         {
-            std::unique_ptr<PKPackage>& package = packages[path];
-            if (!package)
-            {
-                auto loaded = std::make_unique<PKPackage>();
-                loaded->isLittleEndian = littleEndian;
-                loaded->ReadFromFile(path);
-                package = std::move(loaded);
-            }
-            return *package;
+            auto found = packages.find(path);
+            if (found == packages.end())
+                found = packages.emplace(path, OpenPackage(path, littleEndian)).first;
+            return found->second;
         }
 
         bool littleEndian;
-        std::map<std::string, std::unique_ptr<PKPackage>> packages;
+        std::map<std::string, PKPackage> packages;
     };
 
     struct PictureOptions

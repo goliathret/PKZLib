@@ -21,6 +21,7 @@
 #include "../Resource/ResourceHeader.h"
 #include "pkztool_dump.h"
 #include "pkztool_make.h"
+#include "pkztool_package.h"
 #include "pkztool_picture.h"
 #include "../Package/PKFieldSchema.h"
 
@@ -93,9 +94,7 @@ namespace
 
     int Tree(const std::string& path, int maxDepth)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
         for (const auto& root : pkg.rootChunks)
             PrintTree(root, 0, maxDepth);
         return 0;
@@ -159,9 +158,7 @@ namespace
 
     int Strings(const std::string& path, const std::string& only)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
         int tables = 0;
         for (const auto& root : pkg.rootChunks)
         {
@@ -210,9 +207,7 @@ namespace
 
     int ExportStrings(const std::string& path, const std::string& outPath, uint32_t languageMask)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
         uint32_t packageId = 0;
         for (const auto& root : pkg.rootChunks)
         {
@@ -344,9 +339,7 @@ namespace
 
     int List(const std::string& path, std::string kind)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
         for (char& c : kind)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (kind.size() > 1 && kind.back() == 's')
@@ -390,9 +383,7 @@ namespace
 
     int ExportTexture(const std::string& path, const std::string& name, const std::string& out)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian);
         for (const CMChunkResourceHeader& h : RZTexture::Headers(pkg))
         {
             if (h.GetName() != name)
@@ -422,9 +413,7 @@ namespace
 
     int Retexture(const std::string& in, const std::string& out, int count, char** pairs)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian;
-        pkg.ReadFromFile(in);
+        PKPackage pkg = pkztool::OpenPackage(in, gLittleEndian);
         const std::vector<CMChunkResourceHeader> headers = RZTexture::Headers(pkg);
         for (int k = 0; k + 1 < count; k += 2)
         {
@@ -466,9 +455,7 @@ namespace
         std::printf("schema: %s (%zu chunk types) from %s\n",
                     schema.name.c_str(), schema.chunks.size(), schemaPath.c_str());
 
-        PKPackage pkg;
-        pkg.isLittleEndian = gLittleEndian || (schema.endian != "big");
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, gLittleEndian || schema.endian != "big");
         for (const CMChunk& root : pkg.rootChunks)
             PKFieldSchema::DumpTree(root, schema, 0, maxDepth, filter);
         return 0;
@@ -478,8 +465,7 @@ namespace
     {
         if (gLittleEndian)
             throw std::invalid_argument("encounters requires EOT Xbox 360 data");
-        PKPackage pkg;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = pkztool::OpenPackage(path, false);
         size_t patrols = 0, arenas = 0, spawners = 0;
         for (const auto& root : pkg.rootChunks)
         {

@@ -6,13 +6,13 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "../BaseUtils/BUImage.h"
+#include "pkztool_package.h"
 
 namespace pkztool
 {
@@ -35,10 +35,7 @@ namespace pkztool
             std::string line;
             for (int number = 1; std::getline(list, line); ++number)
             {
-                std::istringstream words(line.substr(0, line.find('#')));
-                std::vector<std::string> t;
-                for (std::string word; words >> word;)
-                    t.push_back(word);
+                const std::vector<std::string> t = Split(line.substr(0, line.find('#')));
                 if (t.empty())
                     continue;
                 try

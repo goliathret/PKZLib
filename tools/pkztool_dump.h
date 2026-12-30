@@ -11,6 +11,7 @@
 #include "../Resource/RZHud.h"
 #include "../Resource/RZTextStyle.h"
 #include "../Resource/RZTexture.h"
+#include "pkztool_package.h"
 
 namespace pkztool
 {
@@ -44,9 +45,7 @@ namespace pkztool
 
     inline int Font(const std::string& path, const std::string& only, bool littleEndian)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = littleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = OpenPackage(path, littleEndian);
         const auto names = NameTable(pkg);
         int n = 0;
         for (const RZFont& f : RZFont::All(pkg))
@@ -68,9 +67,7 @@ namespace pkztool
 
     inline int Styles(const std::string& path, bool littleEndian)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = littleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = OpenPackage(path, littleEndian);
         const auto names = NameTable(pkg);
         int n = 0;
         for (const RZTextStyle& s : RZTextStyle::All(pkg))
@@ -98,9 +95,7 @@ namespace pkztool
 
     inline int FontAtlas(const std::string& path, const std::string& fontName, const std::string& out, bool littleEndian)
     {
-        PKPackage pkg;
-        pkg.isLittleEndian = littleEndian;
-        pkg.ReadFromFile(path);
+        const PKPackage pkg = OpenPackage(path, littleEndian);
         for (const RZFont& f : RZFont::All(pkg))
         {
             if (f.name != fontName)

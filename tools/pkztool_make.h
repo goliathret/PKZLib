@@ -12,6 +12,7 @@
 #include "../Resource/RZStringTable.h"
 #include "../Resource/RZTexture.h"
 #include "pkztool_buttons.h"
+#include "pkztool_package.h"
 #include "pkztool_sources.h"
 #include "pkztool_suits.h"
 
@@ -62,16 +63,6 @@ namespace pkztool
                 return paksDir + name;
         }
         return manifestDir + p;
-    }
-
-    inline std::vector<std::string> Split(const std::string& line)
-    {
-        std::vector<std::string> out;
-        std::istringstream is(line);
-        std::string tok;
-        while (is >> tok)
-            out.push_back(tok);
-        return out;
     }
 
     inline std::string Unescape(const std::string& text)
