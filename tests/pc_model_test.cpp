@@ -197,6 +197,7 @@ namespace
         Check(Rejects([&] { RZGeometrySkin::Load(package, header, geometry); }), "Duplicate skin bone mapping was accepted");
     }
 }
+
 int main()
 {
     try

@@ -83,10 +83,12 @@ CMChunk& RequireChild(CMChunk& chunk, uint32_t id, const std::string& what)
         throw std::runtime_error(what + " is damaged: a part of it is not there");
     return *child;
 }
+
 CMChunk& MeshBuffers(CMChunk& model, const std::string& name)
 {
     return RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
 }
+
 CMChunkResourceHeader HeaderOf(const CMChunk& resource)
 {
     const CMChunk* header = resource.FindChild(GenSub_ResourceHeader);

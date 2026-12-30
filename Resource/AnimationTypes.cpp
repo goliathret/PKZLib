@@ -22,6 +22,7 @@ BUMatrix CMTransforms::Matrix() const
     m.m[3][2] = translation[2];
     return m;
 }
+
 BUMatrix CMTransforms::InverseMatrix() const
 {
     CMTransforms inverse;

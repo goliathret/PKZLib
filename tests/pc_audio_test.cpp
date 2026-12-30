@@ -60,6 +60,7 @@ namespace
         Check(rejected, "Truncated ADPCM was accepted");
     }
 }
+
 int main()
 {
     try { Samples(); std::puts("PASS: PC ADPCM, PCM and WAV export"); }

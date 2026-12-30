@@ -10,16 +10,19 @@ uint32_t U32(const CMChunk& c, size_t at)
 {
     return c.Read<uint32_t>(at);
 }
+
 BUVector3 TransformDirection(const BUMatrix& m, const BUVector3& v)
 {
     return BUVector3(m.m[0][0] * v.x + m.m[1][0] * v.y + m.m[2][0] * v.z,
                      m.m[0][1] * v.x + m.m[1][1] * v.y + m.m[2][1] * v.z,
                      m.m[0][2] * v.x + m.m[1][2] * v.y + m.m[2][2] * v.z);
 }
+
 BUVector3 TransformPoint(const BUMatrix& m, const BUVector3& v)
 {
     return TransformDirection(m, v) + BUVector3(m.m[3][0], m.m[3][1], m.m[3][2]);
 }
+
 BUMatrix NormalMatrix(const BUMatrix& m)
 {
     const BUVector3 x(m.m[0][0], m.m[0][1], m.m[0][2]), y(m.m[1][0], m.m[1][1], m.m[1][2]),
@@ -124,9 +127,9 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
             for (const auto& element : declaration->elements)
                 if (element.stream == 0 && element.index == 0)
                 {
-                    if (element.usage == 2)
+                    if (element.usage == CMChunkMaterialInfo::VertexElement::kUsageBlendIndices)
                         indices = &element;
-                    if (element.usage == 1)
+                    if (element.usage == CMChunkMaterialInfo::VertexElement::kUsageBlendWeight)
                         weights = &element;
                 }
         CMChunkMaterialInfo::VertexElement packedIndices, packedWeights;

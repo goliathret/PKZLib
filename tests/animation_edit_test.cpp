@@ -1,8 +1,12 @@
 #include "../Resource/RZAnimEdit.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
+
+using TestHelpers::Check;
+using TestHelpers::Rejects;
 
 namespace
 {
@@ -10,30 +14,14 @@ constexpr uint32_t kRig = 123, kRoot = 0x20, kArm = 0x10, kHand = 0x30;
 constexpr uint32_t kEventType = 0x500, kSound = 0x0C, kSoundCRC = 0xABCD;
 constexpr float kFrame = 1.f / 30, kEventTimes[] = {.1f, .5f, .9f};
 
-void Check(bool condition, const char* message)
-{
-    if (!condition)
-        throw std::runtime_error(message);
-}
 bool Near(float a, float b) { return std::abs(a - b) < .002f; }
-template <class Function> bool Rejects(Function function)
-{
-    try
-    {
-        function();
-    }
-    catch (const std::exception&)
-    {
-        return true;
-    }
-    return false;
-}
 void PutQuat(CMChunk& data)
 {
     for (int i = 0; i < 3; ++i)
         data.Append<int16_t>(0);
     data.Append<int16_t>(32767);
 }
+
 RZAnimEdit Clip(bool little, uint32_t crc, float distance)
 {
     PKPackage package;
@@ -123,6 +111,7 @@ RZAnimEdit Clip(bool little, uint32_t crc, float distance)
     package.rootChunks.push_back(std::move(post));
     return RZAnimEdit::Load(package, crc);
 }
+
 RZHierarchy Rig()
 {
     RZHierarchy rig;
@@ -135,6 +124,7 @@ RZHierarchy Rig()
     rig.bones[2].parent = 1;
     return rig;
 }
+
 bool Has(const RZAnimEdit& edit, uint32_t bone)
 {
     for (const auto& track : edit.clip.tracks)
@@ -142,6 +132,7 @@ bool Has(const RZAnimEdit& edit, uint32_t bone)
             return true;
     return false;
 }
+
 size_t CountEvents(const RZAnimEdit& edit)
 {
     const CMChunk post = edit.BuildPostLoad(4096);
@@ -152,6 +143,7 @@ size_t CountEvents(const RZAnimEdit& edit)
     const size_t rows = times->data.size() / 12;
     return list->children.size() == rows + 1 && rows == edit.events.size() ? rows : SIZE_MAX;
 }
+
 RZAnimEdit Reload(const RZAnimEdit& edit)
 {
     const auto bytes = RZAnimEdit::BuildPackage({edit}, 900).Serialize();
@@ -192,6 +184,7 @@ void WriteAndRead(bool little)
         before = bone;
     }
 }
+
 void Keep(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -201,6 +194,7 @@ void Keep(bool little)
           "A bone that was cut away is still there");
     Check(Near(back.clip.Sample(Rig(), .5f)[1].translation[1], 1), "The kept bone changed");
 }
+
 void Merge(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -231,6 +225,7 @@ void Merge(bool little)
     other.clip.info.hierarchyCRC = kRig + 1;
     Check(Rejects([&] { clip.MergeBones(other, takesRoot); }), "A clip of another skeleton was merged");
 }
+
 void Turn(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -244,6 +239,7 @@ void Turn(bool little)
     Check(Near(end[1].m[3][1], 1), "A bone below did not stay on the axis");
     Check(Rejects([&] { clip.RotateBone(kHand, {0, 1, 0, 0}, 0, 180); }), "A bone without a track was turned");
 }
+
 void Cut(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -259,6 +255,7 @@ void Cut(bool little)
     clip.Cut(.2f, .4f);
     Check(CountEvents(clip) == 0, "An event outside the cut is still there");
 }
+
 void References(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -272,6 +269,7 @@ void References(bool little)
     clip.Cut(.4f, .8f);
     Check(clip.references.empty(), "The reference of a gone event is still there");
 }
+
 void Motion(bool little)
 {
     constexpr float kTurn = 1.5707963f;
@@ -311,6 +309,7 @@ void Motion(bool little)
                   "A second round does not go on where the first one ended");
     }
 }
+
 void Jump(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -322,6 +321,7 @@ void Jump(bool little)
               Near(clip.clip.Sample(Rig(), .9f)[1].translation[0], 3),
           "A jump keeps the value before it");
 }
+
 void TurnAdditive(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -335,6 +335,7 @@ void TurnAdditive(bool little)
             Check(Near(track.translation[0].from[1], 0) && Near(track.rotation[0].from[1], std::sqrt(.5f)),
                   "A turn in an additive clip brought the rest pose with it");
 }
+
 void TurnBounds()
 {
     auto clip = Clip(false, 99, 1);
@@ -351,6 +352,7 @@ void TurnBounds()
     Check(Near(to[0], -1) && Near(to[1], 2) && Near(to[2], -3) && Near(to[3], .5f),
           "The sphere did not turn with the body");
 }
+
 void Samples(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -370,6 +372,7 @@ void Samples(bool little)
               "A frame has another value");
     }
 }
+
 void Unknown(bool little)
 {
     auto clip = Clip(little, 99, 1);
@@ -385,6 +388,7 @@ void Unknown(bool little)
         damage(root);
     Check(Rejects([&] { RZAnimEdit::LoadAll(package); }), "A row without parameters was accepted");
 }
+
 void Rename(bool little)
 {
     auto clip = Clip(little, 99, 1);

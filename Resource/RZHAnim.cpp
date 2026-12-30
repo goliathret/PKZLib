@@ -84,6 +84,7 @@ void ReadChannel(Reader& reader, std::vector<RZHAnim::Segment>& keys, uint16_t f
         key.end = time + reader.U8() * interval;
     keys.push_back(key);
 }
+
 void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
 {
     if (chunk.version != 5 && chunk.version != 3)
@@ -162,6 +163,7 @@ void SortSegments(std::vector<RZHAnim::Segment>& keys)
     std::stable_sort(keys.begin(), keys.end(),
                      [](const RZHAnim::Segment& a, const RZHAnim::Segment& b) { return a.start < b.start; });
 }
+
 void SortTracks(RZHAnim& clip)
 {
     for (auto& track : clip.tracks)
@@ -277,6 +279,7 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     SortTracks(clip);
     return clip;
 }
+
 std::vector<int> RZHAnim::Map(const RZHierarchy& skeleton) const
 {
     std::unordered_map<uint32_t, int> bones;
@@ -291,6 +294,7 @@ std::vector<int> RZHAnim::Map(const RZHierarchy& skeleton) const
     }
     return map;
 }
+
 std::vector<CMTransforms> RZHAnim::Sample(const RZHierarchy& skeleton, float time) const
 {
     if (IsAdditive())

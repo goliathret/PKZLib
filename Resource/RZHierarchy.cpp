@@ -88,6 +88,7 @@ RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
     result.WorldPose(result.BindPose());
     return result;
 }
+
 RZHierarchy RZHierarchy::Load(const PKPackage& package, const CMChunkResourceHeader& header)
 {
     const auto* resource = package.FindChunkIf([&](const CMChunk& chunk) {

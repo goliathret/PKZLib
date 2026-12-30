@@ -20,6 +20,7 @@ std::vector<uint8_t> ReadFile(const std::string& path)
         throw std::runtime_error("cannot open " + path);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
+
 void WriteFile(const std::string& path, const void* data, size_t size)
 {
     std::ofstream file(std::filesystem::u8path(path), std::ios::binary);

@@ -58,6 +58,7 @@ void ForEachResource(const CMChunk& chunk, uint32_t type, const Visitor& visit)
     for (const CMChunk& child : chunk.children)
         ForEachResource(child, type, visit);
 }
+
 void ForEachResource(const PKPackage& package, uint32_t type, const std::string& filter, const Visitor& visit)
 {
     for (const CMChunk& root : package.rootChunks)

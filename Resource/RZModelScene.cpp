@@ -66,32 +66,38 @@ const CMChunk& RequireChild(const CMChunk& chunk, uint32_t id, const char* what)
         throw std::runtime_error(std::string("this is no model of Edge of Time for the Xbox 360, it lacks ") + what);
     return *child;
 }
+
 CMChunk& RequireChild(CMChunk& chunk, uint32_t id, const char* what)
 {
     return const_cast<CMChunk&>(RequireChild(std::as_const(chunk), id, what));
 }
+
 uint32_t Word(const CMChunk& chunk, size_t index)
 {
     size_t at = index * 4;
     return chunk.Read<uint32_t>(at);
 }
+
 void SetWord(CMChunk& chunk, size_t index, uint32_t value)
 {
     for (size_t i = 0; i < 4; ++i)
         chunk.data.at(index * 4 + i) = uint8_t(value >> (24 - 8 * i));
 }
+
 uint32_t Bits(float value)
 {
     uint32_t bits;
     std::memcpy(&bits, &value, 4);
     return bits;
 }
+
 float Number(uint32_t bits)
 {
     float value;
     std::memcpy(&value, &bits, 4);
     return value;
 }
+
 uint32_t Get16(const uint8_t* data) { return uint32_t(data[0]) << 8 | data[1]; }
 
 uint32_t PackSigned(float value, uint32_t bits)
@@ -99,6 +105,7 @@ uint32_t PackSigned(float value, uint32_t bits)
     const float scale = float((1u << (bits - 1)) - 1);
     return uint32_t(std::lround(std::clamp(value, -1.f, 1.f) * scale)) & ((1u << bits) - 1);
 }
+
 float UnpackSigned(uint32_t value, uint32_t bits)
 {
     const float scale = float((1u << (bits - 1)) - 1);
@@ -110,16 +117,19 @@ Vector AddScaled(const Vector& a, const Vector& b, float scale)
 {
     return {a[0] + b[0] * scale, a[1] + b[1] * scale, a[2] + b[2] * scale};
 }
+
 float Dot(const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 Vector Cross(const Vector& a, const Vector& b)
 {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
+
 Vector Unit(const Vector& a, const Vector& other = {})
 {
     const float length = float(std::sqrt(double(a[0]) * a[0] + double(a[1]) * a[1] + double(a[2]) * a[2]));
     return length > 1e-18f && std::isfinite(length) ? Vector{a[0] / length, a[1] / length, a[2] / length} : other;
 }
+
 Vector Across(const Vector& a)
 {
     return Unit(Cross(a, std::abs(a[0]) < .7f ? Vector{1, 0, 0} : Vector{0, 1, 0}), {1, 0, 0});

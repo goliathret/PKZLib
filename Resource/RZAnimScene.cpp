@@ -46,6 +46,7 @@ std::string ToText(const std::vector<uint8_t>& bytes)
     }
     return text;
 }
+
 std::vector<uint8_t> ToBytes(const std::string& text)
 {
     std::vector<uint8_t> bytes;
@@ -71,6 +72,7 @@ std::vector<uint8_t> ToBytes(const std::string& text)
         throw std::runtime_error("\"" + text + "\" has half a byte.");
     return bytes;
 }
+
 uint32_t Sum(const std::vector<uint8_t>& bytes) { return BUCRC().GenerateRaw(bytes.data(), bytes.size()); }
 
 const char* EventDescription(uint32_t type)
@@ -103,6 +105,7 @@ CMTransforms Add(const CMTransforms& base, const CMTransforms& delta)
     }
     return sum;
 }
+
 CMTransforms Subtract(const CMTransforms& sum, const CMTransforms& base)
 {
     CMTransforms inverse, delta;
@@ -127,6 +130,7 @@ CMTransforms Decompose(const BUMatrix& matrix)
     t.scale = {scale.x, scale.y, scale.z, 0};
     return t;
 }
+
 float Distance(const BUMatrix& a, const BUMatrix& b)
 {
     float most = 0;

@@ -1,6 +1,7 @@
 #include "../BaseUtils/BUCRC.h"
 #include "../BaseUtils/BUJson.h"
 #include "../Resource/RZAnimScene.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -9,6 +10,9 @@
 #include <functional>
 #include <iterator>
 #include <stdexcept>
+
+using TestHelpers::Check;
+using TestHelpers::Rejects;
 
 namespace
 {
@@ -23,42 +27,28 @@ enum Bones
 };
 const std::vector<uint8_t> kShot = {0, 0, 0, 16, 1, 2, 3, 4, 0, 0, 0, 16, 5, 6, 7, 8};
 
-void Check(bool condition, const std::string& message)
-{
-    if (!condition)
-        throw std::runtime_error(message);
-}
 bool Near(float a, float b, float most = .002f) { return std::abs(a - b) <= most; }
 bool IsSameTurn(const ANValue& a, const ANValue& b, float most = .002f)
 {
     const float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
     return Near(std::abs(dot), 1, most);
 }
+
 ANValue Turn(int axis, float angle)
 {
     ANValue turn{0, 0, 0, std::cos(angle / 2)};
     turn[axis] = std::sin(angle / 2);
     return turn;
 }
+
 ANValue Multiply(const ANValue& a, const ANValue& b)
 {
     return {
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
 }
+
 uint32_t CRC(const char* name) { return BUCRC().Generate(name); }
-template <class Function> bool Rejects(Function function)
-{
-    try
-    {
-        function();
-    }
-    catch (const std::exception&)
-    {
-        return true;
-    }
-    return false;
-}
 
 void TestSkeleton(const RZHierarchy& skeleton)
 {
@@ -103,6 +93,7 @@ std::string Read(const std::string& path)
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
 }
+
 void Write(const std::string& path, const std::string& bytes) { std::ofstream(path, std::ios::binary) << bytes; }
 std::string Replace(std::string text, const std::string& from, const std::string& to)
 {
@@ -128,6 +119,7 @@ RZHierarchy Rig()
     }
     return rig;
 }
+
 CMTransforms PoseAt(Bones bone, float time)
 {
     CMTransforms pose;
@@ -136,6 +128,7 @@ CMTransforms PoseAt(Bones bone, float time)
         pose.rotation = Turn(0, time * kHalfTurn / 2);
     return pose;
 }
+
 RZAnimScene Scene(bool little)
 {
     RZAnimScene scene;
@@ -166,6 +159,7 @@ RZAnimScene Scene(bool little)
     clip.bounds.push_back({0, 1, {0, .5f, 0, 3}, {0, .5f, 0, 3}});
     return scene;
 }
+
 RZAnimEdit Reload(const RZAnimEdit& clip)
 {
     const auto bytes = RZAnimEdit::BuildPackage({clip}, 900).Serialize();
@@ -176,6 +170,7 @@ RZAnimEdit Reload(const RZAnimEdit& clip)
     Check(all.size() == 1 && all[0].crc == clip.crc, "The package does not have the clip");
     return all[0];
 }
+
 void CheckMotion(const RZAnimEdit& clip, float most = .002f)
 {
     for (const float time : {0.f, .1f, .5f, .77f, 1.f})
@@ -281,6 +276,7 @@ std::string Base64(const std::string& bytes)
     }
     return out;
 }
+
 void OtherProgram(const Folder& folder, bool hasOwnFile, bool isTurned)
 {
     Scene(false).Save(folder.File("clip.glb"));

@@ -346,6 +346,7 @@ try
     std::puts("library tests passed");
     return 0;
 }
+
 catch (const std::exception& error)
 {
     std::puts(error.what());

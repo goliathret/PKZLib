@@ -13,11 +13,13 @@ bool Near(float a, float b)
 {
     return std::abs(a - b) < .002f;
 }
+
 void Put32(CMChunk& c, size_t at, uint32_t value)
 {
     for (size_t i = 0; i < 4; ++i)
         c.data.at(at + i) = uint8_t(value >> (c.isLittleEndian ? 8 * i : 24 - 8 * i));
 }
+
 PKPackage Fixture(bool little)
 {
     PKPackage package;
@@ -93,6 +95,7 @@ PKPackage Fixture(bool little)
     package.rootChunks.push_back(std::move(post));
     return package;
 }
+
 RZHierarchy Rig()
 {
     RZHierarchy rig;
@@ -105,6 +108,7 @@ RZHierarchy Rig()
     rig.bones[2].bind.translation = {0, 0, 2, 0};
     return rig;
 }
+
 void DecodeAndMapping()
 {
     for (bool little : {false, true})
@@ -147,6 +151,7 @@ void DecodeAndMapping()
     Check(Rejects([&] { RZHAnim::Load(package, package.rootChunks[0]); }),
           "Ambiguous animation CRCs were accepted");
 }
+
 void SkinningAndRotation()
 {
     auto rig = Rig();
@@ -193,6 +198,7 @@ void SkinningAndRotation()
     Check(Rejects([&] { skin.Apply(rig, world, geometry, output); }),
           "Invalid skin palette index was accepted");
 }
+
 void SkinLayouts()
 {
     for (const auto format : {0x1603u, 0x1627u})
@@ -250,6 +256,7 @@ void SkinLayouts()
                   "Unskinned layout was guessed to contain skin weights");
         }
 }
+
 void MetadataAndByteTranslation()
 {
     for (bool little : {false, true})

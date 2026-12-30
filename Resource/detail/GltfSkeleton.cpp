@@ -15,6 +15,7 @@ void Mirror(CMTransforms& t)
     t.rotation[1] = -t.rotation[1];
     t.rotation[2] = -t.rotation[2];
 }
+
 BUMatrix Mirror(BUMatrix m)
 {
     for (int i = 1; i < 4; ++i)
@@ -32,6 +33,7 @@ std::string Hex(uint32_t value)
     std::snprintf(text, sizeof(text), "0x%08X", value);
     return text;
 }
+
 uint32_t ParseCRC(const std::string& text)
 {
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
@@ -44,6 +46,7 @@ uint32_t ParseCRC(const std::string& text)
     }
     return BUCRC().Generate(text);
 }
+
 std::string BoneName(const RZHierarchy::Bone& bone)
 {
     return !bone.name.empty() && BUCRC().Generate(bone.name) == bone.crc ? bone.name : Hex(bone.crc);
@@ -70,6 +73,7 @@ std::optional<BUMatrix> TryInvert(const BUMatrix& m)
             float(-(double(out.m[0][r]) * at(0, 3) + double(out.m[1][r]) * at(1, 3) + double(out.m[2][r]) * at(2, 3)));
     return out;
 }
+
 BUMatrix Invert(const BUMatrix& m)
 {
     const std::optional<BUMatrix> inverse = TryInvert(m);
@@ -77,6 +81,7 @@ BUMatrix Invert(const BUMatrix& m)
         throw std::runtime_error("A bone has no size.");
     return *inverse;
 }
+
 BUJson WriteTransforms(BUJson node, const CMTransforms& t)
 {
     const auto list = [](const ANValue& value, size_t count)

@@ -1,29 +1,16 @@
 #include "../Resource/RZModelPicture.h"
 #include "model_picture_fixture.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
+
+using TestHelpers::Check;
+using TestHelpers::Rejects;
 
 namespace
 {
     using namespace ModelPictureFixture;
 
-    void Check(bool ok, const char* message)
-    {
-        if (!ok)
-            throw std::runtime_error(message);
-    }
-    template <class Function> bool Rejects(Function function)
-    {
-        try
-        {
-            function();
-        }
-        catch (const std::exception&)
-        {
-            return true;
-        }
-        return false;
-    }
     bool Shows(const RZModelPicture::Layout& layout, float x, float y, int red, int green, int blue)
     {
         for (const auto& panel : layout.panels)

@@ -1,31 +1,19 @@
 #include "../Resource/RZTexture.h"
+#include "test_helpers.h"
 #include <cstdio>
 #include <stdexcept>
 
+using TestHelpers::Check;
+using TestHelpers::Rejects;
+
 namespace
 {
-void Check(bool condition, const char* message)
-{
-    if (!condition)
-        throw std::runtime_error(message);
-}
-template <typename Function> bool Rejects(Function function)
-{
-    try
-    {
-        function();
-    }
-    catch (const std::exception&)
-    {
-        return true;
-    }
-    return false;
-}
 void Put32(std::vector<uint8_t>& bytes, size_t offset, uint32_t value)
 {
     for (int i = 0; i < 4; ++i)
         bytes.at(offset + i) = uint8_t(value >> (i * 8));
 }
+
 void RgbAndDx10()
 {
     BUDds::Image image;
@@ -75,6 +63,7 @@ void RgbAndDx10()
     Put32(modern, 140, 2);
     Check(Rejects([&] { BUDds::Decode(modern); }), "DDS array was silently read as a single texture");
 }
+
 void CompressedMipRoundTrip()
 {
     for (auto format : {XenosTexture::D3DFormat::kDXT1Tiled, XenosTexture::D3DFormat::kDXT5Tiled,
@@ -107,6 +96,7 @@ void CompressedMipRoundTrip()
               "Mismatched DDS changed the texture");
     }
 }
+
 void VolumeRoundTrip()
 {
     RZTexture texture;
