@@ -68,6 +68,7 @@ add_library(pkzlib_animation STATIC
     Resource/Fit/FitModel.cpp
     Resource/Fit/FitRig.cpp
     Resource/Fit/FitShape.cpp
+    Resource/Fit/FitSimplify.cpp
     Resource/Fit/FitSource.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -170,6 +171,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_fit_shape_test tests/fit_shape_test.cpp)
     target_link_libraries(pkzlib_fit_shape_test PRIVATE pkzlib)
     add_test(NAME pkzlib_fit_shape COMMAND pkzlib_fit_shape_test)
+
+    add_executable(pkzlib_fit_simplify_test tests/fit_simplify_test.cpp)
+    target_link_libraries(pkzlib_fit_simplify_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_fit_simplify COMMAND pkzlib_fit_simplify_test)
 
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)
