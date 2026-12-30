@@ -7,7 +7,7 @@ namespace GOEncounter
     class PatrolRuntime
     {
     public:
-        enum State : uint32_t { Aggressive = 7, Idle = 33, Move = 34, AtPoint = 35 };
+        using State = EnemyRuntime::State;
         struct Host : EnemyRuntime::Host
         {
             virtual const PatrolPoint& Point(uint32_t handle) const = 0;
@@ -37,13 +37,13 @@ namespace GOEncounter
             const auto& point = host.Point(enemy.patrolHandle);
             detail::Dispatch(host, point.onMessage7A3B4EA9);
             if (point.mode)
-                host.ChangeState(AtPoint, 2);
+                host.ChangeState(State::AtPoint, EnemyRuntime::kActionLayer);
             else if (!enemy.DrainOne(host))
             {
                 if (Advance(host))
                     host.RequestPath(enemy.patrolHandle);
                 else
-                    host.ChangeState(Idle, 2);
+                    host.ChangeState(State::Idle, EnemyRuntime::kActionLayer);
             }
         }
 
@@ -66,7 +66,7 @@ namespace GOEncounter
             case 3:
                 if (target != UINT32_MAX)
                     host.SetAttackTarget(target);
-                host.ChangeState(Aggressive, 2);
+                host.ChangeState(State::Aggressive, EnemyRuntime::kActionLayer);
                 break;
             }
             if (looking)
@@ -84,10 +84,10 @@ namespace GOEncounter
             {
                 if (!Advance(host))
                 {
-                    host.ChangeState(Aggressive, 2);
+                    host.ChangeState(State::Aggressive, EnemyRuntime::kActionLayer);
                     return;
                 }
-                host.ChangeState(Move, 2);
+                host.ChangeState(State::Move, EnemyRuntime::kActionLayer);
             }
             if (active != UINT32_MAX && host.Completed(active))
             {
@@ -101,7 +101,7 @@ namespace GOEncounter
                 else
                 {
                     Advance(host);
-                    host.ChangeState(Move, 2);
+                    host.ChangeState(State::Move, EnemyRuntime::kActionLayer);
                 }
             }
             enemy.DrainOne(host);

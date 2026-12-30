@@ -73,6 +73,12 @@ namespace GOEncounter
     class EnemyRuntime
     {
     public:
+        enum State : uint32_t
+        {
+            Aggressive = 7, Idle = 33, Move = 34, AtPoint = 35,
+            Attack3State = 95, Attack1State = 98, Attack2State = 101
+        };
+        static constexpr uint32_t kActionLayer = 2;
         enum class Handler { Base, Attack12, Attack3 };
         struct Host
         {
@@ -127,16 +133,16 @@ namespace GOEncounter
             case Action::AttackPatrolPoint:
                 require(2);
                 if (w[0] >= 1 && w[0] <= 3)
-                    Push(w[0], w[1] == UINT32_MAX ? host.DefaultAttackTarget() : host.ResolveObject(w[1]));
+                    Push(static_cast<Kind>(w[0]), w[1] == UINT32_MAX ? host.DefaultAttackTarget() : host.ResolveObject(w[1]));
                 break;
             case Action::GoToPatrolPoint:
             case Action::PatrolPointEventGoAggressive:
                 require(1);
-                Push(event.action == Action::GoToPatrolPoint ? 4 : 5, host.ResolveObject(w[0]));
+                Push(event.action == Action::GoToPatrolPoint ? Kind::Patrol : Kind::Aggressive, host.ResolveObject(w[0]));
                 break;
             case Action::GoAggressive:
                 require(0);
-                Push(5, UINT32_MAX);
+                Push(Kind::Aggressive, UINT32_MAX);
                 if (Group(enemyClass) == 8)
                     host.Signal(0xBF46CE3B);
                 break;
@@ -148,7 +154,7 @@ namespace GOEncounter
                 require(1);
                 holdFlag = w[0] == 0;
                 if (!holdFlag && (flags110 & 0x200000) && field94)
-                    host.ChangeState(7, 2);
+                    host.ChangeState(Aggressive, kActionLayer);
                 break;
             case Action::ForceHideAllCorpses:
                 require(0);
@@ -180,34 +186,39 @@ namespace GOEncounter
             const auto cmd = queue[head];
             head = (head + 1) % kQueueCapacity;
             --count;
-            if (cmd.kind == 4)
+            if (cmd.kind == Kind::Patrol)
             {
                 patrolHandle = cmd.target;
                 patrolFlag = (host.ReadPatrolPoint(cmd.target) & 1) != 0;
-                if (host.CurrentState(2) == 34)
+                if (host.CurrentState(kActionLayer) == Move)
                     host.RefreshPatrol();
-                host.ChangeState(34, 2);
+                host.ChangeState(Move, kActionLayer);
             }
-            else if (cmd.kind == 5)
-                host.ChangeState(7, 2);
-            else if (handler == Handler::Attack12 && cmd.kind == 1 && enemyClass == 3)
-                Attack(host, cmd.target, 98);
-            else if (handler == Handler::Attack12 && cmd.kind == 2 && Group(enemyClass) == 3)
-                Attack(host, cmd.target, 101);
-            else if (handler == Handler::Attack3 && cmd.kind == 3 && Group(enemyClass) == 4)
-                Attack(host, cmd.target, 95);
+            else if (cmd.kind == Kind::Aggressive)
+                host.ChangeState(Aggressive, kActionLayer);
+            else if (handler == Handler::Attack12 && cmd.kind == Kind::Attack1 && enemyClass == 3)
+                Attack(host, cmd.target, Attack1State);
+            else if (handler == Handler::Attack12 && cmd.kind == Kind::Attack2 && Group(enemyClass) == 3)
+                Attack(host, cmd.target, Attack2State);
+            else if (handler == Handler::Attack3 && cmd.kind == Kind::Attack3 && Group(enemyClass) == 4)
+                Attack(host, cmd.target, Attack3State);
             return true;
         }
 
     private:
-        struct Command { uint32_t kind, target; };
+        enum class Kind { Attack1 = 1, Attack2, Attack3, Patrol, Aggressive };
+        struct Command
+        {
+            Kind kind;
+            uint32_t target;
+        };
         uint32_t enemyClass;
         Handler handler;
         bool invincible = false, holdFlag = false;
         std::array<Command, kQueueCapacity> queue{};
         size_t head = 0, count = 0, dropped = 0;
 
-        void Push(uint32_t kind, uint32_t target)
+        void Push(Kind kind, uint32_t target)
         {
             if (count == kQueueCapacity)
             {
@@ -218,10 +229,10 @@ namespace GOEncounter
             ++count;
         }
 
-        static void Attack(Host& host, uint32_t target, uint32_t state)
+        static void Attack(Host& host, uint32_t target, State state)
         {
             host.SetAttackTarget(target);
-            host.ChangeState(state, 2);
+            host.ChangeState(state, kActionLayer);
         }
     };
 }

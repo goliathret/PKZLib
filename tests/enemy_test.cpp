@@ -67,19 +67,19 @@ static void Replay(const PatrolPoint& point)
     if (!point.mode)
     {
         if (!point.TotalWeight())
-            Check(host.state == PatrolRuntime::Idle);
+            Check(host.state == R::Idle);
         else
             Check(host.path == point.NextPoint(1));
         return;
     }
-    Check(host.state == PatrolRuntime::AtPoint);
+    Check(host.state == R::AtPoint);
     patrol.EnterEvent(host);
     if (point.mode == 3)
-        Check(host.state == PatrolRuntime::Aggressive);
+        Check(host.state == R::Aggressive);
     else if (point.duration > 0.000001f)
     {
         patrol.UpdateEvent(point.duration, host);
-        Check(host.state == (point.TotalWeight() ? PatrolRuntime::Move : PatrolRuntime::Aggressive));
+        Check(host.state == (point.TotalWeight() ? R::Move : R::Aggressive));
     }
 }
 
