@@ -65,6 +65,8 @@ add_library(pkzlib_animation STATIC
     Resource/detail/ResourcePackage.cpp
     Resource/detail/TriangleStrips.cpp
     Resource/RZCutscene.cpp
+    Resource/Fit/FitModel.cpp
+    Resource/Fit/FitSource.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(pkzlib_animation PUBLIC cxx_std_17)
