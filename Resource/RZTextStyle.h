@@ -62,10 +62,11 @@ public:
     {
         CMChunk res = CMChunk::Container(GenSub_Resource, 1);
         res.isLittleEndian = littleEndian;
-        res.AddChild(CMChunkResourceHeader::Build(nameCRC, 25, 0x1F, 0, 0, 0xFFFFFFFFu, name, littleEndian));
+        res.AddChild(CMChunkResourceHeader::Build(nameCRC, kCMResourceType_TextStyle, 0x1F, 0, 0, 0xFFFFFFFFu, name,
+                                                  littleEndian));
         CMChunk refs = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
         refs.isLittleEndian = littleEndian;
-        refs.Append<uint32_t>(7);
+        refs.Append<uint32_t>(kCMResourceType_Font);
         refs.Append<uint32_t>(fontCRC);
         res.AddChild(std::move(refs));
         CMChunk th = CMChunk::Container(TextStyle_Header, 1);

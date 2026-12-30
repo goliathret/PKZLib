@@ -119,7 +119,7 @@ public:
     {
         CMChunk res = CMChunk::Container(GenSub_Resource, 1);
         res.isLittleEndian = littleEndian;
-        res.AddChild(CMChunkResourceHeader::Build(nameCRC, 0x80, 0x1F, 0, 0, 0xFFFFFFFFu, name, littleEndian));
+        res.AddChild(CMChunkResourceHeader::Build(nameCRC, kCMResourceType_LegacyHUD, 0x1F, 0, 0, 0xFFFFFFFFu, name, littleEndian));
         CMChunk hud = CMChunk::Container(HUD, 2);
         hud.isLittleEndian = littleEndian;
         for (const Layout& l : layouts)

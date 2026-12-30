@@ -121,7 +121,8 @@ public:
     {
         CMChunk res = CMChunk::Container(GenSub_Resource, 1);
         res.isLittleEndian = littleEndian;
-        res.AddChild(CMChunkResourceHeader::Build(nameCRC, 7, languageMask, 0, 0, 0xFFFFFFFFu, name, littleEndian));
+        res.AddChild(CMChunkResourceHeader::Build(nameCRC, kCMResourceType_Font, languageMask, 0, 0, 0xFFFFFFFFu, name,
+                                                  littleEndian));
 
         CMChunk header = CMChunk::Container(Font_Header, static_cast<uint16_t>(version));
         header.isLittleEndian = littleEndian;
