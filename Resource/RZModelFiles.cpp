@@ -120,11 +120,20 @@ bool IsSame(const RZModelScene& a, const RZModelScene& b)
                       });
 }
 
+std::vector<std::string> ApplyScene(CMChunk& model, const std::string& name, const RZModelScene& scene)
+{
+    std::vector<std::string> notes = scene.notes;
+    for (std::string& note : scene.ToModel(RequireChild(model, Geo_Geometry, name), MeshBuffers(model, name)))
+        notes.push_back(std::move(note));
+    SetChecksum(model, name, PKChunkBuilders::DataChecksum(RequireChild(model, Gen_PostLoadData, name)));
+    return notes;
+}
+
 void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, const RZHierarchy& skeleton,
               RZModelFiles::Report& report)
 {
-    CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
-    CMChunk& buffers = MeshBuffers(model, name);
+    const CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
+    const CMChunk& buffers = MeshBuffers(model, name);
     const std::vector<uint8_t> file = ReadFile(path.u8string());
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const std::vector<uint8_t> untouched = original.ToGlb(skeleton);
@@ -133,10 +142,8 @@ void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, con
     const RZModelScene scene = RZModelScene::FromGlb(file, path.u8string(), skeleton, original);
     if (IsSame(scene, RZModelScene::FromGlb(untouched, path.u8string(), skeleton, original)))
         return;
-    for (const auto& notes : {scene.notes, scene.ToModel(geometry, buffers)})
-        for (const std::string& note : notes)
-            report.notes.push_back(name + ": " + note);
-    SetChecksum(model, name, PKChunkBuilders::DataChecksum(RequireChild(model, Gen_PostLoadData, name)));
+    for (const std::string& note : ApplyScene(model, name, scene))
+        report.notes.push_back(name + ": " + note);
     report.changed.push_back(name);
 }
 
@@ -389,15 +396,10 @@ std::vector<std::string> RZModelFiles::ImportMesh(CMChunk& model, const std::vec
                                                   const std::string& path, const RZHierarchy& skeleton)
 {
     const std::string name = HeaderOf(model).GetName();
-    CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
-    CMChunk& buffers = MeshBuffers(model, name);
+    const CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
+    const CMChunk& buffers = MeshBuffers(model, name);
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
-    const RZModelScene scene = RZModelScene::FromGlb(glb, path, skeleton, original);
-    std::vector<std::string> notes = scene.notes;
-    for (std::string& note : scene.ToModel(geometry, buffers))
-        notes.push_back(std::move(note));
-    SetChecksum(model, name, PKChunkBuilders::DataChecksum(RequireChild(model, Gen_PostLoadData, name)));
-    return notes;
+    return ApplyScene(model, name, RZModelScene::FromGlb(glb, path, skeleton, original));
 }
 
 CMChunk RZModelFiles::LoadSkeleton(const fs::path& folder)
