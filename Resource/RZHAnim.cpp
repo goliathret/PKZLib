@@ -26,31 +26,6 @@ ANValue SampleChannel(const std::vector<RZHAnim::Segment>& keys, float time, con
         return Interpolate(Normalize(key.from), Normalize(key.to), t, true);
     return Interpolate(key.from, key.to, t, false);
 }
-enum class ChannelKind
-{
-    Translation,
-    Rotation,
-    Scale
-};
-
-struct ChannelFlags
-{
-    uint16_t current, next, timed, half;
-};
-ChannelFlags FlagsFor(ChannelKind kind)
-{
-    switch (kind)
-    {
-    case ChannelKind::Translation:
-        return {1, 2, 4, 8};
-    case ChannelKind::Rotation:
-        return {512, 1024, 2048, 0};
-    case ChannelKind::Scale:
-        return {16, 32, 64, 128};
-    }
-    throw std::runtime_error("Invalid animation channel kind.");
-}
-
 ANValue ReadChannelValue(Reader& reader, uint16_t flags, ChannelKind kind, float byteRange)
 {
     ANValue value{};
@@ -61,8 +36,8 @@ ANValue ReadChannelValue(Reader& reader, uint16_t flags, ChannelKind kind, float
             component = int16_t(reader.U16()) / 32767.f;
         return Normalize(value);
     }
-    const bool byte = kind == ChannelKind::Translation && (flags & 8192);
-    const bool half = (flags & FlagsFor(kind).half) != 0;
+    const bool byte = kind == ChannelKind::Translation && (flags & kTranslationByte);
+    const bool half = (flags & GetFlags(kind).half) != 0;
     if (!byte)
         reader.Align(half ? 2 : 4);
     for (int i = 0; i < 3; ++i)
@@ -83,8 +58,8 @@ ANValue ReadChannelValue(Reader& reader, uint16_t flags, ChannelKind kind, float
 void ReadChannel(Reader& reader, std::vector<RZHAnim::Segment>& keys, uint16_t flags, ChannelKind kind,
                  float time, float interval, float byteRange)
 {
-    const auto encoding = FlagsFor(kind);
-    if (!(flags & (encoding.current | encoding.next)))
+    const ChannelFlags encoding = GetFlags(kind);
+    if (!(flags & (encoding.from | encoding.to)))
         return;
     RZHAnim::Segment key;
     key.start = time;
@@ -95,14 +70,14 @@ void ReadChannel(Reader& reader, std::vector<RZHAnim::Segment>& keys, uint16_t f
         key.from = {1, 1, 1, 0};
     if (!keys.empty())
         key.from = keys.back().interpolate ? keys.back().to : keys.back().from;
-    if (flags & encoding.current)
+    if (flags & encoding.from)
     {
-        if (kind == ChannelKind::Scale && (flags & 256))
+        if (kind == ChannelKind::Scale && (flags & kScaleIsOne))
             key.from = {1, 1, 1, 0};
         else
             key.from = ReadChannelValue(reader, flags, kind, byteRange);
     }
-    key.interpolate = (flags & encoding.next) != 0;
+    key.interpolate = (flags & encoding.to) != 0;
     key.to = key.interpolate ? ReadChannelValue(reader, flags, kind, byteRange) : key.from;
     if (flags & encoding.timed)
         key.end = time + reader.U8() * interval;
@@ -116,7 +91,7 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
     while (r.at < r.data.size())
     {
         r.limit = r.data.size();
-        r.Require(12);
+        r.Require(kFrameHeader);
         const size_t begin = r.at;
         const float time = r.F32();
         const uint16_t count = r.U16();
@@ -125,15 +100,15 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
         r.Require(size);
         const size_t end = r.at + size;
         r.limit = end;
-        if (morphs == 255)
+        if (morphs == kLastFrame)
             break;
         if (time < 0 || time > clip.info.duration + clip.info.interval + .01f)
             throw std::runtime_error("Animation frame time is out of range.");
-        if (flags & ~3)
+        if (flags & ~(kHasBounds | kHasCamera))
             throw std::runtime_error("Unknown animation frame flags.");
-        if (flags & 1)
-            r.Skip(36);
-        if (flags & 2)
+        if (flags & kHasBounds)
+            r.Skip(kBoundsSize);
+        if (flags & kHasCamera)
         {
             const uint32_t root = r.U32();
             const uint32_t vectorFlags = chunk.version == 3 ? 0x7FFu : 0x7Fu;
@@ -149,22 +124,9 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
         for (uint16_t i = 0; i < count; ++i)
         {
             const uint8_t control = r.U8(), index = r.U8();
-            uint16_t bits = 0;
             if (index >= clip.tracks.size())
                 throw std::runtime_error("Animation track index is out of range.");
-            if (!control)
-            {
-                r.Align(2);
-                bits = r.U16();
-            }
-            else if ((control & 3) == 1)
-                bits = (control & 124) << 2;
-            else if ((control & 3) == 2)
-                bits = (control & 28) << 7;
-            else if ((control & 3) == 3)
-                bits = ((control & 60) >> 2) | ((control & 64) << 7);
-            else
-                throw std::runtime_error("Unknown animation track encoding.");
+            const uint16_t bits = ReadTrackFlags(r, control);
             auto& track = clip.tracks[index];
             ReadChannel(r, track.scale, bits, ChannelKind::Scale, time, clip.info.interval, byteRange);
             ReadChannel(r, track.translation, bits, ChannelKind::Translation, time, clip.info.interval, byteRange);

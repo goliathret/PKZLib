@@ -14,32 +14,12 @@ namespace
 {
 using Segment = RZHAnim::Segment;
 
-constexpr size_t kFrameHeader = 12;
-constexpr size_t kBoundsSize = 36;
-constexpr uint8_t kHasBounds = 1, kHasCamera = 2;
-constexpr uint8_t kLastFrame = 255;
 constexpr size_t kMaxSegmentSteps = 255;
 constexpr uint32_t kNoOffset = 0;
 constexpr int kMorphZero = 100, kMorphMax = 200;
 constexpr float kMorphUnit = .01f;
 
-enum TrackFlags : uint16_t
-{
-    kTranslationFrom = 1,
-    kTranslationTo = 2,
-    kTranslationTimed = 4,
-    kTranslationHalf = 8,
-    kScaleFrom = 16,
-    kScaleTo = 32,
-    kScaleTimed = 64,
-    kScaleHalf = 128,
-    kScaleIsOne = 256,
-    kRotationFrom = 512,
-    kRotationTo = 1024,
-    kRotationTimed = 2048,
-    kScaleBits = 0x1F0,
-    kRotationBits = 0xE00,
-};
+constexpr uint16_t kScaleBits = 0x1F0, kRotationBits = 0xE00;
 
 ANValue Rotate(const ANValue& q, const ANValue& v)
 {
@@ -276,13 +256,6 @@ struct Quantized
     bool isHalf = true;
 };
 
-enum class Kind
-{
-    Scale,
-    Translation,
-    Rotation
-};
-
 uint8_t ToMorphByte(float weight)
 {
     return static_cast<uint8_t>(std::clamp<long>(std::lround(weight / kMorphUnit) + kMorphZero, 0, kMorphMax));
@@ -293,17 +266,17 @@ int16_t ToInt16(float value, float one)
     return static_cast<int16_t>(std::clamp(std::lround(value * one), -32767l, 32767l));
 }
 
-Quantized Quantize(const ANValue& value, Kind kind)
+Quantized Quantize(const ANValue& value, ChannelKind kind)
 {
     Quantized out;
-    if (kind == Kind::Rotation)
+    if (kind == ChannelKind::Rotation)
     {
         const ANValue q = Normalize(value);
         for (int i = 0; i < 4; ++i)
             out.half[i] = ToInt16(q[i], 32767.f);
         return out;
     }
-    const float one = kind == Kind::Translation ? 32767.f / 10.f : 16383.f;
+    const float one = kind == ChannelKind::Translation ? 32767.f / 10.f : 16383.f;
     for (int i = 0; i < 3; ++i)
     {
         if (!std::isfinite(value[i]))
@@ -315,9 +288,9 @@ Quantized Quantize(const ANValue& value, Kind kind)
     return out;
 }
 
-bool IsSame(const Quantized& a, const Quantized& b, Kind kind)
+bool IsSame(const Quantized& a, const Quantized& b, ChannelKind kind)
 {
-    if (kind == Kind::Rotation)
+    if (kind == ChannelKind::Rotation)
     {
         return a.half == b.half;
     }
@@ -330,7 +303,7 @@ struct Key
     ANValue from{}, to{};
 };
 
-std::vector<Key> ToKeys(const std::vector<Segment>& segments, Kind kind, uint32_t last, float interval)
+std::vector<Key> ToKeys(const std::vector<Segment>& segments, ChannelKind kind, uint32_t last, float interval)
 {
     std::vector<Key> keys;
     for (const Segment& segment : segments)
@@ -352,7 +325,7 @@ std::vector<Key> ToKeys(const std::vector<Segment>& segments, Kind kind, uint32_
             whole.start = key.start * interval;
             whole.end = (key.start + key.steps) * interval;
             whole.from = key.from;
-            part.to = Blend(whole, (key.start + kMaxSegmentSteps) * interval, kind == Kind::Rotation);
+            part.to = Blend(whole, (key.start + kMaxSegmentSteps) * interval, kind == ChannelKind::Rotation);
             keys.push_back(part);
             key.start += kMaxSegmentSteps;
             key.steps -= kMaxSegmentSteps;
@@ -368,43 +341,40 @@ std::vector<Key> ToKeys(const std::vector<Segment>& segments, Kind kind, uint32_
 
 struct Channel
 {
-    Kind kind;
+    ChannelKind kind;
     std::vector<Key> keys;
     size_t next = 0;
     std::optional<Quantized> before;
-
-    static uint16_t Bit(Kind kind, uint16_t move, uint16_t scale, uint16_t turn)
-    {
-        return kind == Kind::Translation ? move : kind == Kind::Scale ? scale : turn;
-    }
 
     const Key* Take(uint32_t step) { return next < keys.size() && keys[next].start == step ? &keys[next++] : nullptr; }
 
     uint16_t FlagsFor(const Key& key) const
     {
+        const ChannelFlags flags = GetFlags(kind);
         uint16_t bits = 0;
         const Quantized from = Quantize(key.from, kind), to = Quantize(key.to, kind);
-        const bool isOne = kind == Kind::Scale && from.isHalf && from.half[0] == 16383 && from.half[1] == 16383 &&
+        const bool isOne = kind == ChannelKind::Scale && from.isHalf && from.half[0] == 16383 && from.half[1] == 16383 &&
                            from.half[2] == 16383;
         if (key.steps == 0 || !before || !IsSame(*before, from, kind))
-            bits |= Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom) | (isOne ? kScaleIsOne : 0);
+            bits |= flags.from | (isOne ? kScaleIsOne : 0);
         if (key.steps > 0)
-            bits |= Bit(kind, kTranslationTo, kScaleTo, kRotationTo);
+            bits |= flags.to;
         if (key.steps > 1)
-            bits |= Bit(kind, kTranslationTimed, kScaleTimed, kRotationTimed);
-        const bool writesFrom = (bits & Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom)) && !isOne;
-        if (kind != Kind::Rotation && (!writesFrom || from.isHalf) && (key.steps == 0 || to.isHalf))
-            bits |= Bit(kind, kTranslationHalf, kScaleHalf, 0);
+            bits |= flags.timed;
+        const bool writesFrom = (bits & flags.from) && !isOne;
+        if (kind != ChannelKind::Rotation && (!writesFrom || from.isHalf) && (key.steps == 0 || to.isHalf))
+            bits |= flags.half;
         return bits;
     }
 
     void Write(FrameWriter& out, const Key& key, uint16_t bits)
     {
-        const bool isHalf = kind == Kind::Rotation || (bits & Bit(kind, kTranslationHalf, kScaleHalf, 0));
+        const ChannelFlags flags = GetFlags(kind);
+        const bool isHalf = kind == ChannelKind::Rotation || (bits & flags.half);
         const auto put = [&](const Quantized& value)
         {
             out.Align(isHalf ? 2 : 4);
-            for (int i = 0; i < (kind == Kind::Rotation ? 4 : 3); ++i)
+            for (int i = 0; i < (kind == ChannelKind::Rotation ? 4 : 3); ++i)
             {
                 if (isHalf)
                     out.chunk.Append<int16_t>(value.half[i]);
@@ -412,7 +382,7 @@ struct Channel
                     out.chunk.Append<float>(value.full[i]);
             }
         };
-        if ((bits & Bit(kind, kTranslationFrom, kScaleFrom, kRotationFrom)) && !(kind == Kind::Scale && (bits & kScaleIsOne)))
+        if ((bits & flags.from) && !(kind == ChannelKind::Scale && (bits & kScaleIsOne)))
             put(Quantize(key.from, kind));
         if (key.steps > 0)
             put(Quantize(key.to, kind));
@@ -479,42 +449,29 @@ bool ContainsCRC(const std::vector<uint8_t>& parameters, uint32_t crc, bool litt
     return false;
 }
 
-uint16_t ReadTrackFlags(Reader& r)
+void SkipTrack(Reader& r)
 {
     const uint8_t control = r.U8();
     r.U8();
-    if (!control)
+    const uint16_t bits = ReadTrackFlags(r, control);
+    for (const ChannelKind kind : {ChannelKind::Scale, ChannelKind::Translation, ChannelKind::Rotation})
     {
-        r.Align(2);
-        return r.U16();
-    }
-    if ((control & 3) == 1)
-        return (control & 124) << 2;
-    if ((control & 3) == 2)
-        return (control & 28) << 7;
-    return ((control & 60) >> 2) | ((control & 64) << 7);
-}
-
-void SkipTrack(Reader& r)
-{
-    const uint16_t bits = ReadTrackFlags(r);
-    const auto skip = [&](uint16_t from, uint16_t to, uint16_t timed, size_t align, size_t length, bool one)
-    {
-        for (const uint16_t bit : {from, to})
+        const ChannelFlags flags = GetFlags(kind);
+        const bool isTurn = kind == ChannelKind::Rotation;
+        const bool isByte = kind == ChannelKind::Translation && (bits & kTranslationByte);
+        const size_t size = isByte ? 1 : isTurn || (bits & flags.half) ? 2 : 4;
+        const auto skip = [&]
         {
-            if ((bits & bit) && !(bit == from && one))
-            {
-                r.Align(align);
-                r.Skip(length);
-            }
-        }
-        if ((bits & timed) && (bits & (from | to)))
+            r.Align(size);
+            r.Skip(size * (isTurn ? 4 : 3));
+        };
+        if ((bits & flags.from) && !(kind == ChannelKind::Scale && (bits & kScaleIsOne)))
+            skip();
+        if (bits & flags.to)
+            skip();
+        if ((bits & flags.timed) && (bits & (flags.from | flags.to)))
             r.Skip(1);
-    };
-    const bool scaleHalf = bits & kScaleHalf, moveHalf = bits & kTranslationHalf, moveByte = bits & 0x2000;
-    skip(kScaleFrom, kScaleTo, kScaleTimed, scaleHalf ? 2 : 4, scaleHalf ? 6 : 12, bits & kScaleIsOne);
-    skip(kTranslationFrom, kTranslationTo, kTranslationTimed, moveByte ? 1 : moveHalf ? 2 : 4, moveByte ? 3 : moveHalf ? 6 : 12, false);
-    skip(kRotationFrom, kRotationTo, kRotationTimed, 2, 8, false);
+    }
 }
 } // namespace
 
@@ -925,9 +882,9 @@ CMChunk RZAnimEdit::BuildKeyframes() const
     std::map<uint32_t, Frame> frames;
     for (const RZHAnim::Track* track : SortedTracks(clip))
     {
-        tracks.push_back({Channel{Kind::Scale, ToKeys(track->scale, Kind::Scale, last, interval)},
-                          Channel{Kind::Translation, ToKeys(track->translation, Kind::Translation, last, interval)},
-                          Channel{Kind::Rotation, ToKeys(track->rotation, Kind::Rotation, last, interval)}});
+        tracks.push_back({Channel{ChannelKind::Scale, ToKeys(track->scale, ChannelKind::Scale, last, interval)},
+                          Channel{ChannelKind::Translation, ToKeys(track->translation, ChannelKind::Translation, last, interval)},
+                          Channel{ChannelKind::Rotation, ToKeys(track->rotation, ChannelKind::Rotation, last, interval)}});
         for (const Channel& channel : tracks.back())
             for (const Key& key : channel.keys)
                 frames[key.start];
