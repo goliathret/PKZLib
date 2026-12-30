@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -13,6 +14,7 @@
 #include "../BaseUtils/BUImage.h"
 #include "../Graphics/XenosTexture.h"
 #include "../Package/CMChunk.h"
+#include "../Package/PKChunkBuilders.h"
 #include "../Package/PKPackage.h"
 #include "ResourceHeader.h"
 
@@ -164,6 +166,11 @@ public:
     static RZTexture FromRGBA8(const std::string& name, const uint8_t* rgba, uint32_t width, uint32_t height,
                                uint32_t d3dFormat = XenosTexture::D3DFormat::kA8R8G8B8Tiled);
 
+    // The picture of a PNG or DDS file just as it is. A DDS keeps its blocks and levels, so ToDds() gives the same ones.
+    // The texture gets the name of the file with [Hi] behind it, as those of the game. "0x17CE8E22.dds" is one whose
+    // name is not known.
+    static RZTexture FromFile(const std::filesystem::path& path);
+
     enum class DdsColor
     {
         Gamma,
@@ -238,6 +245,9 @@ public:
         post.AddChild(std::move(data));
         return post;
     }
+
+    // Both halves as one chunk for insert() into Gen_TextureLibrary, see PKChunkBuilders::Link.
+    CMChunk Build() const { return PKChunkBuilders::Join(BuildLibraryResource(0), BuildPostLoadData(0)); }
 
     // CRC-32 of the Texture_Data payload, stored little-endian even in big-endian packages.
     static uint32_t PostLoadCRC(const std::vector<uint8_t>& textureData, bool littleEndian)

@@ -1,5 +1,9 @@
 #include "RZTexture.h"
+#include "../BaseUtils/BUPng.h"
 #include "../Formats/ChunkLayouts.h"
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 namespace
 {
@@ -44,6 +48,56 @@ const CMChunk* RZTexture::HighMipsContainer(const PKPackage& package, const CMCh
     const auto* highMipHeader = highMipContainer->FindChild(GenSub_ResourceHeader);
     return highMipHeader && CMChunkResourceHeader(*libraryHeader).IsSameResource(CMChunkResourceHeader(*highMipHeader))
                ? highMipContainer : nullptr;
+}
+
+RZTexture RZTexture::FromFile(const std::filesystem::path& path)
+{
+    const auto utf8 = path.stem().u8string();
+    const std::string plain(utf8.begin(), utf8.end());
+    const auto fail = [&](const std::string& why)
+    { return std::runtime_error(plain + path.extension().string() + ": " + why); };
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream)
+        throw fail("can't be read");
+    const std::vector<uint8_t> file(std::istreambuf_iterator<char>(stream), {});
+    const std::string name = plain + "[Hi]";
+    if (name.size() >= CMChunkResourceHeader::kNameSize)
+        throw fail("the name of a texture has at most 59 letters");
+
+    constexpr uint32_t largest = 8192;
+    constexpr size_t pngBitDepth = 24;
+    RZTexture texture;
+    try
+    {
+        if (file.size() >= 4 && BUDds::ReadU32LE(file.data()) == BUDds::FourCC('D', 'D', 'S', ' '))
+        {
+            const BUDds::Image image = BUDds::Decode(file);
+            const bool hasBlocks = image.fourCC != 0;
+            if (hasBlocks && image.fourCC != BUDds::kDXT1 && image.fourCC != BUDds::kDXT3 && image.fourCC != BUDds::kDXT5)
+                throw std::runtime_error("the console only has DXT1, DXT3, DXT5 and RGBA with 8 bits");
+            if (image.width > largest || image.height > largest || (hasBlocks && (image.width % 4 || image.height % 4)))
+                throw std::runtime_error("a texture has up to 8192 pixels a side, and with blocks a multiple of 4");
+            texture = FromDds(name, file);
+        }
+        else
+        {
+            const BUPng::Image image = BUPng::Decode(file);
+            if (file.size() > pngBitDepth && file[pngBitDepth] > 8)
+                throw std::runtime_error("a texture has 8 bits for each color");
+            if (image.width > largest || image.height > largest)
+                throw std::runtime_error("a texture has up to 8192 pixels a side");
+            texture = FromRGBA8(name, image.rgba.data(), image.width, image.height);
+        }
+    }
+    catch (const std::exception& error)
+    {
+        throw fail(error.what());
+    }
+    const bool isNumber = plain.size() == 10 && plain[0] == '0' && (plain[1] == 'x' || plain[1] == 'X') &&
+                          plain.find_first_not_of("0123456789abcdefABCDEF", 2) == std::string::npos;
+    texture.nameCRC = isNumber ? static_cast<uint32_t>(std::strtoul(plain.c_str() + 2, nullptr, 16))
+                               : BUCRC().Generate(plain);
+    return texture;
 }
 
 RZTexture RZTexture::Load(const PKPackage& package, const CMChunkResourceHeader& resourceHeader)
