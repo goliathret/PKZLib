@@ -65,6 +65,7 @@ add_library(pkzlib_animation STATIC
     Resource/detail/ResourcePackage.cpp
     Resource/detail/TriangleStrips.cpp
     Resource/RZCutscene.cpp
+    Resource/Fit/FitAtlas.cpp
     Resource/Fit/FitModel.cpp
     Resource/Fit/FitRig.cpp
     Resource/Fit/FitShape.cpp
@@ -175,6 +176,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_fit_simplify_test tests/fit_simplify_test.cpp)
     target_link_libraries(pkzlib_fit_simplify_test PRIVATE pkzlib)
     add_test(NAME pkzlib_fit_simplify COMMAND pkzlib_fit_simplify_test)
+
+    add_executable(pkzlib_fit_atlas_test tests/fit_atlas_test.cpp)
+    target_link_libraries(pkzlib_fit_atlas_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_fit_atlas COMMAND pkzlib_fit_atlas_test)
 
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)
