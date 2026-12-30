@@ -26,6 +26,7 @@ ANValue SampleChannel(const std::vector<RZHAnim::Segment>& keys, float time, con
         return Interpolate(Normalize(key.from), Normalize(key.to), t, true);
     return Interpolate(key.from, key.to, t, false);
 }
+
 ANValue ReadChannelValue(Reader& reader, uint16_t flags, ChannelKind kind, float byteRange)
 {
     ANValue value{};
@@ -155,6 +156,18 @@ void Decode(RZHAnim& clip, const CMChunk& chunk, bool little, float byteRange)
             throw std::runtime_error("Invalid animation frame size.");
     }
 }
+
+void SortSegments(std::vector<RZHAnim::Segment>& keys)
+{
+    std::stable_sort(keys.begin(), keys.end(),
+                     [](const RZHAnim::Segment& a, const RZHAnim::Segment& b) { return a.start < b.start; });
+}
+void SortTracks(RZHAnim& clip)
+{
+    for (auto& track : clip.tracks)
+        for (auto* channel : {&track.translation, &track.rotation, &track.scale})
+            SortSegments(*channel);
+}
 } // namespace
 
 RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMode mode)
@@ -233,8 +246,7 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     std::function<void(const CMChunk&)> read = [&](const CMChunk& c) {
         if (c.GetMaskedID() == HAnim_Resource)
         {
-            const float byteRange = header.version == 3 && package.isLittleEndian ? .25f : .05f;
-            Decode(clip, c, package.isLittleEndian, byteRange);
+            Decode(clip, c, package.isLittleEndian, ByteRange(header, package.isLittleEndian));
             ++buffers;
         }
         for (auto& child : c.children)
@@ -243,10 +255,7 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     read(*post);
     if (!buffers)
         throw std::runtime_error("Animation keyframe buffers are missing.");
-    for (auto& track : clip.tracks)
-        for (auto* channel : {&track.translation, &track.rotation, &track.scale})
-            std::stable_sort(channel->begin(), channel->end(),
-                             [](const Segment& a, const Segment& b) { return a.start < b.start; });
+    SortTracks(clip);
     return clip;
 }
 std::vector<int> RZHAnim::Map(const RZHierarchy& skeleton) const
@@ -311,13 +320,9 @@ void RZHAnim::AppendKeyframes(const CMChunk& buffer, bool littleEndian, float by
     if (buffer.GetMaskedID() != HAnim_Resource)
         throw std::runtime_error("Not an animation keyframe buffer.");
     Decode(*this, buffer, littleEndian, byteRange);
-    for (auto& track : tracks)
-        for (auto* channel : {&track.translation, &track.rotation, &track.scale})
-            std::stable_sort(channel->begin(), channel->end(),
-                             [](const Segment& a, const Segment& b) { return a.start < b.start; });
+    SortTracks(*this);
     for (auto& track : morphTracks)
-        std::stable_sort(track.weights.begin(), track.weights.end(),
-                         [](const Segment& a, const Segment& b) { return a.start < b.start; });
+        SortSegments(track.weights);
 }
 
 RZMorphWeights RZHAnim::SampleMorphs(float time) const
