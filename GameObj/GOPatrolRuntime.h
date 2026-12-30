@@ -35,9 +35,7 @@ namespace GOEncounter
         void Reached(Host& host)
         {
             const auto& point = host.Point(enemy.patrolHandle);
-            for (const auto& action : point.onMessage7A3B4EA9)
-                if (action.target != UINT32_MAX)
-                    host.SendAction(action);
+            detail::Dispatch(host, point.onMessage7A3B4EA9);
             if (point.mode)
                 host.ChangeState(AtPoint, 2);
             else if (!enemy.DrainOne(host))

@@ -100,6 +100,14 @@ namespace GOEncounter
                 p.leaf.Append<uint32_t>(value);
         }
 
+        template<class Host>
+        void Dispatch(Host& host, const std::vector<Event>& events)
+        {
+            for (const auto& event : events)
+                if (event.target != UINT32_MAX)
+                    host.SendAction(event);
+        }
+
         inline void Verify(const CMChunk& source, const CMChunk& rebuilt)
         {
             if (source.data != rebuilt.data)

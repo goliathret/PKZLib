@@ -319,12 +319,12 @@ namespace GOEncounter
                 }
                 break;
             case 0x00F0810B:
-                Dispatch(host, data.onRemoved);
+                detail::Dispatch(host, data.onRemoved);
                 if (owner != UINT32_MAX)
                     host.Notify(owner, ArenaRuntime::kRemovedMessage, false);
                 break;
-            case 0x4986C308: Dispatch(host, data.onMessage4986C308); break;
-            case 0x6AD3BAEC: Dispatch(host, data.onMessage6AD3BAEC); break;
+            case 0x4986C308: detail::Dispatch(host, data.onMessage4986C308); break;
+            case 0x6AD3BAEC: detail::Dispatch(host, data.onMessage6AD3BAEC); break;
             default: return false;
             }
             return true;
@@ -373,12 +373,12 @@ namespace GOEncounter
             if (prepare)
             {
                 prepared = true;
-                Dispatch(host, data.onPreSpawn);
+                detail::Dispatch(host, data.onPreSpawn);
             }
             else
             {
                 if (!useTemplate)
-                    Dispatch(host, data.onSpawn);
+                    detail::Dispatch(host, data.onSpawn);
                 active = true;
             }
             if (!alreadyCounted && owner != UINT32_MAX)
@@ -389,13 +389,6 @@ namespace GOEncounter
         {
             child = UINT32_MAX;
             active = prepared = false;
-        }
-
-        static void Dispatch(Host& host, const std::vector<Event>& events)
-        {
-            for (const auto& event : events)
-                if (event.target != UINT32_MAX)
-                    host.SendAction(event);
         }
     };
 }

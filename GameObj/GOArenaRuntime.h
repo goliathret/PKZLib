@@ -76,7 +76,7 @@ namespace GOEncounter
                 return;
             if (data.waves.empty())
                 return Stop(host);
-            Dispatch(host, data.onStart);
+            detail::Dispatch(host, data.onStart);
             BeginWave(host);
         }
 
@@ -85,7 +85,7 @@ namespace GOEncounter
             if (state == State::Finished)
                 return;
             state = State::Finished;
-            Dispatch(host, data.onFinish);
+            detail::Dispatch(host, data.onFinish);
         }
 
         bool HandleAction(GOTrigger::Action action, Host& host)
@@ -197,7 +197,7 @@ namespace GOEncounter
             const bool reached = threshold > 0 ? removals >= threshold : threshold == 0 && live == 0;
             if (!timeout && !reached)
                 return;
-            Dispatch(host, wave.end);
+            detail::Dispatch(host, wave.end);
             if (!timeout)
                 removals = threshold > 0 ? removals - threshold : 0;
             remaining = wave.nextDelay;
@@ -214,13 +214,6 @@ namespace GOEncounter
         int32_t live = 0, removals = 0;
         float remaining = 0;
         std::optional<uint32_t> postedFrame;
-
-        static void Dispatch(Host& host, const std::vector<Event>& events)
-        {
-            for (const auto& event : events)
-                if (event.target != UINT32_MAX)
-                    host.SendAction(event);
-        }
 
         Spawn Request(uint32_t target, const Arena::Wave& wave) const
         {
@@ -242,7 +235,7 @@ namespace GOEncounter
         {
             const bool prepared = state == State::Pending;
             const auto& wave = data.waves.at(started);
-            Dispatch(host, wave.start);
+            detail::Dispatch(host, wave.start);
             for (auto target : wave.spawners)
             {
                 if (!prepared)
