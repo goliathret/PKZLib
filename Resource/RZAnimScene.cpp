@@ -431,7 +431,7 @@ BUJson WriteDescription(const RZAnimScene& scene)
     }
     json.Set("events", std::move(events));
     BUJson references = BUJson::Array();
-    for (const RZAnimEdit::Reference& reference : clip.references)
+    for (const ResourceReference& reference : clip.references)
         references.Add(BUJson::Array({reference.type, Hex(reference.crc)}));
     json.Set("needs", std::move(references));
 

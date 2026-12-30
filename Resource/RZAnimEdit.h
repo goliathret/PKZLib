@@ -1,5 +1,6 @@
 #pragma once
 #include "RZHAnim.h"
+#include "ResourceReferences.h"
 #include <functional>
 #include <string>
 #include <utility>
@@ -19,10 +20,6 @@ public:
         uint32_t key = kOwnParameters;
         std::vector<uint8_t> parameters;
     };
-    struct Reference
-    {
-        uint32_t type = 0, crc = 0;
-    };
     struct Bounds
     {
         float start = 0, end = 0;
@@ -34,7 +31,7 @@ public:
     bool isLittleEndian = false;
     uint32_t moveBone = 0;
     std::vector<Event> events;
-    std::vector<Reference> references;
+    std::vector<ResourceReference> references;
     std::vector<Bounds> bounds;
     std::vector<std::pair<float, std::vector<uint8_t>>> camera;
     std::vector<uint8_t> blendInfo;

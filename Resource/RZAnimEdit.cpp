@@ -720,10 +720,10 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
                 if (!repeat || length <= 0)
                     break;
             }
-            for (const Reference& reference : part.references)
+            for (const ResourceReference& reference : part.references)
             {
-                const auto isSame = [&](const Reference& own)
-                { return own.type == reference.type && own.crc == reference.crc; };
+                const auto isSame = [&](const ResourceReference& own)
+                { return own.Key() == reference.Key(); };
                 if (ContainsCRC(event.parameters, reference.crc, isLittleEndian) &&
                     std::none_of(references.begin(), references.end(), isSame))
                     references.push_back(reference);
@@ -858,12 +858,12 @@ void RZAnimEdit::Cut(float start, float end)
 
 void RZAnimEdit::DropReferences(const std::vector<Event>& gone)
 {
-    const auto isUsedBy = [&](const std::vector<Event>& list, const Reference& reference)
+    const auto isUsedBy = [&](const std::vector<Event>& list, const ResourceReference& reference)
     {
         return std::any_of(list.begin(), list.end(),
                            [&](const Event& event) { return ContainsCRC(event.parameters, reference.crc, isLittleEndian); });
     };
-    references.erase(std::remove_if(references.begin(), references.end(), [&](const Reference& reference)
+    references.erase(std::remove_if(references.begin(), references.end(), [&](const ResourceReference& reference)
                                     { return isUsedBy(gone, reference) && !isUsedBy(events, reference); }),
                      references.end());
 }
@@ -1084,7 +1084,7 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
     {
         CMChunk list = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
         list.isLittleEndian = isLittleEndian;
-        for (const Reference& reference : references)
+        for (const ResourceReference& reference : references)
         {
             list.Append<uint32_t>(reference.type);
             list.Append<uint32_t>(reference.crc);
