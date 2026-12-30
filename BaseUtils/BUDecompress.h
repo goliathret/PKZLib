@@ -162,26 +162,9 @@ public:
         if (expectedSize > outputCapacity)
             throw std::runtime_error("BUDecompress: output buffer too small for the sector");
 
-        const uint64_t inputOffset = uint64_t(mCompHeader.uiTotalHeaderSize) +
-                                     uint64_t(sectorIndex) * mCompHeader.uiSectorSize;
-        if (inputOffset >= containerSize)
-            throw std::runtime_error("BUDecompress: sector beyond the file");
-        const size_t availableInput =
-            static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inputOffset));
-
-        z_stream stream{};
-        if (inflateInit(&stream) != Z_OK)
-            throw std::runtime_error("BUDecompress: inflateInit failed");
-        stream.next_in = const_cast<Bytef*>(container + inputOffset);
-        stream.avail_in = static_cast<uInt>(availableInput);
-        stream.next_out = output;
-        stream.avail_out = static_cast<uInt>(expectedSize);
-
-        int result = Z_OK;
-        while (result == Z_OK && stream.avail_in && stream.avail_out)
-            result = inflate(&stream, Z_NO_FLUSH);
-        const size_t decodedSize = stream.total_out;
-        inflateEnd(&stream);
+        Inflater inflater;
+        const int result = InflateSector(inflater.stream, container, containerSize, sectorIndex, output);
+        const size_t decodedSize = inflater.stream.total_out;
         if (decodedSize < expectedSize)
             throw std::runtime_error("BUDecompress: sector " + std::to_string(sectorIndex) + " produced " +
                                      std::to_string(decodedSize) + " bytes, table expects " + std::to_string(expectedSize) +
@@ -204,6 +187,37 @@ public:
 private:
     friend class PKPackage;
 
+    struct Inflater
+    {
+        z_stream stream{};
+
+        Inflater()
+        {
+            if (inflateInit(&stream) != Z_OK)
+                throw std::runtime_error("BUDecompress: inflateInit failed");
+        }
+        Inflater(const Inflater&) = delete;
+        ~Inflater() { inflateEnd(&stream); }
+    };
+
+    int InflateSector(z_stream& stream, const uint8_t* container, size_t containerSize, uint32_t sector,
+                      uint8_t* output) const
+    {
+        const uint64_t offset = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(sector) * mCompHeader.uiSectorSize;
+        if (offset >= containerSize)
+            throw std::runtime_error("BUDecompress: sector beyond the file");
+        if (inflateReset(&stream) != Z_OK)
+            throw std::runtime_error("BUDecompress: inflateReset failed");
+        stream.next_in = const_cast<Bytef*>(container + offset);
+        stream.avail_in = static_cast<uInt>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - offset));
+        stream.next_out = output;
+        stream.avail_out = static_cast<uInt>(SectorEnd(sector) - SectorStart(sector));
+        int result = Z_OK;
+        while (result == Z_OK && stream.avail_in && stream.avail_out)
+            result = inflate(&stream, Z_NO_FLUSH);
+        return result;
+    }
+
     std::vector<uint8_t> DecodeSectors(const uint8_t* container, size_t containerSize) const
     {
         if (mCompHeader.uiUncompFileSize > SIZE_MAX)
@@ -213,94 +227,38 @@ private:
         if (n == 0)
             return output;
 
-        unsigned threads = std::thread::hardware_concurrency();
+        std::atomic<bool> failed{false};
+        const auto inflateSectors = [&](uint32_t begin, uint32_t end)
+        {
+            Inflater inflater;
+            for (uint32_t i = begin; i < end && !failed; ++i)
+            {
+                InflateSector(inflater.stream, container, containerSize, i, output.data() + SectorStart(i));
+                if (inflater.stream.total_out < SectorEnd(i) - SectorStart(i))
+                    throw std::runtime_error("BUDecompress: sector under-produced");
+            }
+        };
+        const unsigned threads = std::thread::hardware_concurrency();
         if (threads < 2 || n < 8)
         {
-            z_stream strm{};
-            if (inflateInit(&strm) != Z_OK)
-                throw std::runtime_error("BUDecompress: inflateInit failed");
-            for (uint32_t i = 0; i < n; ++i)
-            {
-                const uint64_t outOff = SectorStart(i);
-                const uint64_t expected = SectorEnd(i) - outOff;
-                const uint64_t inOff = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(i) * mCompHeader.uiSectorSize;
-                if (inOff >= containerSize)
-                {
-                    inflateEnd(&strm);
-                    throw std::runtime_error("BUDecompress: sector beyond the file");
-                }
-                const size_t availIn = static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inOff));
-                if (inflateReset(&strm) != Z_OK)
-                {
-                    inflateEnd(&strm);
-                    throw std::runtime_error("BUDecompress: inflateReset failed");
-                }
-                strm.next_in = const_cast<Bytef*>(container + inOff);
-                strm.avail_in = static_cast<uInt>(availIn);
-                strm.next_out = output.data() + outOff;
-                strm.avail_out = static_cast<uInt>(expected);
-                int rc = Z_OK;
-                while (rc == Z_OK && strm.avail_in && strm.avail_out)
-                    rc = inflate(&strm, Z_NO_FLUSH);
-                if (strm.total_out < expected)
-                {
-                    inflateEnd(&strm);
-                    throw std::runtime_error("BUDecompress: sector under-produced");
-                }
-            }
-            inflateEnd(&strm);
+            inflateSectors(0, n);
             return output;
         }
 
-        std::atomic<bool> failed{false};
-        std::string errorMsg;
         std::vector<std::thread> workers;
         const uint32_t per = (n + threads - 1) / threads;
-        for (unsigned t = 0; t < threads; ++t)
-        {
-            const uint32_t begin = t * per;
-            if (begin >= n)
-                break;
-            const uint32_t end = std::min(begin + per, n);
-            workers.emplace_back([&, begin, end]() {
-                z_stream strm{};
-                if (inflateInit(&strm) != Z_OK)
+        for (uint32_t begin = 0; begin < n; begin += per)
+            workers.emplace_back([&, begin]
+            {
+                try
+                {
+                    inflateSectors(begin, std::min(begin + per, n));
+                }
+                catch (const std::exception&)
                 {
                     failed = true;
-                    return;
                 }
-                for (uint32_t i = begin; i < end && !failed; ++i)
-                {
-                    const uint64_t outOff = SectorStart(i);
-                    const uint64_t expected = SectorEnd(i) - outOff;
-                    const uint64_t inOff = uint64_t(mCompHeader.uiTotalHeaderSize) + uint64_t(i) * mCompHeader.uiSectorSize;
-                    if (inOff >= containerSize)
-                    {
-                        failed = true;
-                        break;
-                    }
-                    const size_t availIn = static_cast<size_t>(std::min<uint64_t>(mCompHeader.uiSectorSize, containerSize - inOff));
-                    if (inflateReset(&strm) != Z_OK)
-                    {
-                        failed = true;
-                        break;
-                    }
-                    strm.next_in = const_cast<Bytef*>(container + inOff);
-                    strm.avail_in = static_cast<uInt>(availIn);
-                    strm.next_out = output.data() + outOff;
-                    strm.avail_out = static_cast<uInt>(expected);
-                    int rc = Z_OK;
-                    while (rc == Z_OK && strm.avail_in && strm.avail_out)
-                        rc = inflate(&strm, Z_NO_FLUSH);
-                    if (strm.total_out < expected)
-                    {
-                        failed = true;
-                        break;
-                    }
-                }
-                inflateEnd(&strm);
             });
-        }
         for (auto& w : workers)
             w.join();
         if (failed)
