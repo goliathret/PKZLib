@@ -134,6 +134,10 @@ if(PKZLIB_BUILD_TESTS)
     target_link_libraries(pkzlib_insert_test PRIVATE pkzlib)
     add_test(NAME pkzlib_insert COMMAND pkzlib_insert_test)
 
+    add_executable(pkzlib_library_test tests/library_test.cpp)
+    target_link_libraries(pkzlib_library_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_library COMMAND pkzlib_library_test)
+
     add_executable(pkzlib_selftest tests/selftest.cpp)
     target_link_libraries(pkzlib_selftest PRIVATE pkzlib)
     add_test(NAME pkzlib_selftest COMMAND pkzlib_selftest)
