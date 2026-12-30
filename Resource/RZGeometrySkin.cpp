@@ -10,11 +10,15 @@ uint32_t U32(const CMChunk& c, size_t at)
 {
     return c.Read<uint32_t>(at);
 }
-BUVector3 TransformPoint(const BUMatrix& m, const BUVector3& v, bool direction)
+BUVector3 TransformDirection(const BUMatrix& m, const BUVector3& v)
 {
-    return BUVector3(m.m[0][0] * v.x + m.m[1][0] * v.y + m.m[2][0] * v.z + (direction ? 0 : m.m[3][0]),
-                     m.m[0][1] * v.x + m.m[1][1] * v.y + m.m[2][1] * v.z + (direction ? 0 : m.m[3][1]),
-                     m.m[0][2] * v.x + m.m[1][2] * v.y + m.m[2][2] * v.z + (direction ? 0 : m.m[3][2]));
+    return BUVector3(m.m[0][0] * v.x + m.m[1][0] * v.y + m.m[2][0] * v.z,
+                     m.m[0][1] * v.x + m.m[1][1] * v.y + m.m[2][1] * v.z,
+                     m.m[0][2] * v.x + m.m[1][2] * v.y + m.m[2][2] * v.z);
+}
+BUVector3 TransformPoint(const BUMatrix& m, const BUVector3& v)
+{
+    return TransformDirection(m, v) + BUVector3(m.m[3][0], m.m[3][1], m.m[3][2]);
 }
 BUMatrix NormalMatrix(const BUMatrix& m)
 {
@@ -293,8 +297,8 @@ void RZGeometrySkin::Apply(const RZHierarchy& skeleton, const std::vector<BUMatr
                 if (meshes[m][v].weights[i] > 0)
                 {
                     const auto& matrix = matrices.at(meshes[m][v].bones[i]);
-                    p = p + TransformPoint(matrix, point, false) * meshes[m][v].weights[i];
-                    n = n + TransformPoint(normals.at(meshes[m][v].bones[i]), normal, true) *
+                    p = p + TransformPoint(matrix, point) * meshes[m][v].weights[i];
+                    n = n + TransformDirection(normals.at(meshes[m][v].bones[i]), normal) *
                                 meshes[m][v].weights[i];
                 }
             if (n.Length() > 1e-8f)
