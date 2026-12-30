@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../BaseUtils/BUDecompress.h"
 #include "../Formats/TASM/Xbox360.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/PKChunkBuilders.h"
@@ -398,12 +399,6 @@ namespace
         return sheet;
     }
 
-    uint32_t ReadWord(const uint8_t* bytes, bool littleEndian)
-    {
-        return littleEndian ? uint32_t(bytes[3]) << 24 | bytes[2] << 16 | bytes[1] << 8 | bytes[0]
-                            : uint32_t(bytes[0]) << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
-    }
-
     bool HoldsTextureOrBuffers(const CMChunk& chunk)
     {
         switch (chunk.GetMaskedID())
@@ -539,7 +534,7 @@ std::unordered_set<uint32_t> RZModelPicture::FindReferences(const PKPackage& pac
             visit(child);
         for (size_t i = 0; i + 4 <= chunk.data.size(); ++i)
         {
-            const uint32_t word = ReadWord(chunk.data.data() + i, chunk.isLittleEndian);
+            const uint32_t word = BUDecompress::ReadU32(chunk.data.data() + i, !chunk.isLittleEndian);
             if (prefixes[word >> 16] && crcs.count(word))
                 found.insert(word);
         }
