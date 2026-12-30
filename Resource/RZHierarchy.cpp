@@ -10,9 +10,9 @@ using namespace pkzlib::animation_detail;
 RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
 {
     const auto* header = resource.FindChild(GenSub_ResourceHeader);
-    const auto* bones = Find(resource, Hierarchy_Bones);
-    const auto* trs = Find(resource, Hierarchy_BonesTRS);
-    const auto* names = Find(resource, Hierarchy_BoneNames);
+    const auto* bones = resource.FindDescendant(Hierarchy_Bones);
+    const auto* trs = resource.FindDescendant(Hierarchy_BonesTRS);
+    const auto* names = resource.FindDescendant(Hierarchy_BoneNames);
     if (!header || !bones || (bones->version != 9 && bones->version != 11 && bones->version != 12))
         throw std::runtime_error("Missing supported hierarchy bones (v9, v11 or v12).");
     RZHierarchy result;

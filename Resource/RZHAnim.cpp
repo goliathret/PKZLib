@@ -192,7 +192,7 @@ std::vector<CMTransforms> SampleTracks(const RZHAnim& clip, const RZHierarchy& s
 RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMode mode)
 {
     const auto* h = resource.FindChild(GenSub_ResourceHeader);
-    const auto* info = Find(resource, HAnim_Info);
+    const auto* info = resource.FindDescendant(HAnim_Info);
     if (!h || !info || info->version != 21)
         throw std::runtime_error("Missing v21 animation info.");
     CMChunkResourceHeader header(*h);
@@ -227,7 +227,7 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     if (count > 255)
         throw std::runtime_error("Too many animation tracks.");
     clip.tracks.resize(count);
-    const auto* crcs = Find(*post, HAnim_BoneCRC);
+    const auto* crcs = post->FindDescendant(HAnim_BoneCRC);
     if (count && (!crcs || crcs->data.size() != count * 8))
         throw std::runtime_error("Animation bone CRC table is missing or truncated.");
     if (count)
@@ -244,7 +244,7 @@ RZHAnim RZHAnim::Load(const PKPackage& package, const CMChunk& resource, LoadMod
     }
     if (mode == LoadMode::Cutscene && clip.info.morphCount)
     {
-        const auto* morphs = Find(*post, HAnim_MorphCRC);
+        const auto* morphs = post->FindDescendant(HAnim_MorphCRC);
         if (!morphs || morphs->data.size() % 8 || morphs->data.size() / 8 != clip.info.morphCount ||
             clip.info.morphCount > 255)
             throw std::runtime_error("Cutscene morph CRC table is missing or truncated.");

@@ -88,14 +88,4 @@ inline uint16_t ReadTrackFlags(Reader& reader, uint8_t control)
         return ((control & 60) >> 2) | ((control & 64) << 7);
     throw std::runtime_error("Unknown animation track encoding.");
 }
-
-inline const CMChunk* Find(const CMChunk& chunk, uint32_t id)
-{
-    if (chunk.GetMaskedID() == id)
-        return &chunk;
-    for (const auto& child : chunk.children)
-        if (auto* found = Find(child, id))
-            return found;
-    return nullptr;
-}
 } // namespace pkzlib::animation_detail
