@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
-#include <limits>
 #include <stdexcept>
 
 #include "../BaseUtils/BUDecompress.h"
@@ -427,25 +426,18 @@ RZModelPicture::View RZModelPicture::PhoneMenu()
 
 RZModelPicture::View RZModelPicture::FlatBoard(const PKPackage& package, const CMChunkResourceHeader& model)
 {
-    float low[3], high[3];
-    std::fill_n(low, 3, std::numeric_limits<float>::max());
-    std::fill_n(high, 3, std::numeric_limits<float>::lowest());
-    for (const auto& mesh : RZGeometry::Load(package, model).meshes)
-        for (size_t i = 0; i < mesh.positions.size(); ++i)
-        {
-            low[i % 3] = std::min(low[i % 3], mesh.positions[i]);
-            high[i % 3] = std::max(high[i % 3], mesh.positions[i]);
-        }
-    const float width = high[0] - low[0], height = high[2] - low[2];
+    const BUAABB bounds = RZGeometry::Load(package, model).Bounds();
+    const BUVector3 &low = bounds.mMin, &high = bounds.mMax;
+    const float width = high.x - low.x, height = high.z - low.z;
     Require(width > 0 && height > 0, "the model has no width or height to put a picture on");
 
     View view;
     view.aspect = width / height;
     view.distance = height / 2 / std::tan(view.verticalFieldOfView / 2);
     view.overscan = 1.f;
-    for (int axis = 0; axis < 3; ++axis)
-        view.position[axis] = (low[axis] + high[axis]) / 2;
-    view.position[1] += view.distance;
+    view.position[0] = (low.x + high.x) / 2;
+    view.position[1] = (low.y + high.y) / 2 + view.distance;
+    view.position[2] = (low.z + high.z) / 2;
     return view;
 }
 
