@@ -14,8 +14,8 @@
 
 namespace GOTrigger
 {
-    constexpr uint32_t Self = 0x80000001;
-    constexpr uint32_t PrivateBlock = UINT32_MAX;
+    constexpr uint32_t kSelf = 0x80000001;
+    constexpr uint32_t kPrivateBlock = UINT32_MAX;
 
     enum class Action : uint32_t
     {
@@ -69,7 +69,7 @@ namespace GOTrigger
         std::string name;
         uint32_t languageMask = 31;
         uint32_t flags = 1;
-        uint32_t blockId = PrivateBlock;
+        uint32_t blockId = kPrivateBlock;
         std::vector<std::pair<uint32_t, uint32_t>> references{};
         std::array<float, 16> transform{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
         uint32_t parent = UINT32_MAX, parentBone = UINT32_MAX, linkedResource = UINT32_MAX;
@@ -174,7 +174,7 @@ namespace GOTrigger
 
         inline CMChunk Resource(const Object& object, uint32_t logicId, CMChunk parameters)
         {
-            if (object.id == 0 || object.id == Self || object.id == UINT32_MAX ||
+            if (object.id == 0 || object.id == kSelf || object.id == UINT32_MAX ||
                 object.name.empty() || object.name.size() >= 64 || object.name.find('\0') != std::string::npos)
                 throw std::invalid_argument("Invalid GameLogic object identity");
             CMChunk resource = CMChunk::Container(GenSub_Resource, 1);

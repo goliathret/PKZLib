@@ -40,7 +40,7 @@ static std::vector<uint8_t> Noise(size_t size)
     return bytes;
 }
 
-static PKPackage Again(const PKPackage& package)
+static PKPackage Reload(const PKPackage& package)
 {
     PKPackage read;
     read.ReadFromMemoryAutoEndian(BUCompress::Compress(package.Serialize()));
@@ -74,7 +74,7 @@ static void Order()
     Check(at == always + 5 && chunks[at].GetMaskedID() == Gen_PostLoadData, "the order of the libraries");
     Reject([&] { Library(pak, Gen_PostLoadData); }, "a library that is none");
     Link(pak);
-    Again(pak);
+    Reload(pak);
 }
 
 static void Binary()
@@ -88,7 +88,7 @@ static void Binary()
     Reject([&] { RZBinaryData{longest + "x", {7}}.Build(); }, "a name that is too long");
     Reject([&] { RZBinaryData{"", {7}}.Build(); }, "no name");
     Link(pak);
-    PKPackage read = Again(pak);
+    PKPackage read = Reload(pak);
     const auto resources = Library(read, Gen_BinaryDataLibrary).FindChildren(GenSub_Resource);
     Check(resources.size() == 8, "the number of files");
     size_t index = 0;
@@ -165,7 +165,7 @@ static void Pictures(const fs::path& folder)
                                                     {256u, 64u, 9u}, {2048u, 1024u, 12u}, {100u, 60u, 1u}})
             add("d" + std::to_string(code) + "_" + std::to_string(width) + ".dds", Dds(code, width, height, levels));
     Link(pak);
-    const PKPackage read = Again(pak);
+    const PKPackage read = Reload(pak);
     const std::vector<CMChunkResourceHeader> headers = RZTexture::Headers(read);
     Check(headers.size() == expected.size(), "the number of textures");
     for (size_t i = 0; i < headers.size(); ++i)
@@ -198,7 +198,7 @@ static void Preloaded()
             Preload(library, texture.nameCRC);
     }
     Link(pak);
-    PKPackage read = Again(pak);
+    PKPackage read = Reload(pak);
     const CMChunk& found = Library(read, Gen_TextureLibrary);
     Check(GetPreloaded(found) == std::vector<uint32_t>{BUCRC().Generate("One"), BUCRC().Generate("Three")}, "the list");
     Check(found.last().GetMaskedID() == GenSub_LibPreloadList && found.children.size() == 5, "the place of the list");
@@ -221,7 +221,7 @@ static void Swapped()
     Library(pak, Gen_TextureLibrary).insert(picture("Two", 64));
     Library(pak, Gen_BinaryDataLibrary).insert(RZBinaryData{"note", Noise(10)}.Build());
     Link(pak);
-    pak = Again(pak);
+    pak = Reload(pak);
     for (const CMChunk* data : pak.last().FindChildren(Gen_PostLoadData))
         Check(DataChecksum(*data) == CMChunkResourceHeader(*data->FindChild(GenSub_ResourceHeader)).GetPostLoadDataCRC(),
               "the checksum");
@@ -230,7 +230,7 @@ static void Swapped()
     { return *Library(pak, library).FindChildren(GenSub_Resource)[index]; };
     const std::vector<uint8_t> two = Written(CopyResource(pak, kCMResourceType_Texture, "Two"));
     Replace(pak, resource(Gen_TextureLibrary, 0), picture("Another", 128));
-    pak = Again(pak);
+    pak = Reload(pak);
     const CMChunkResourceHeader header(HeaderOf(const_cast<CMChunk&>(resource(Gen_TextureLibrary, 0))));
     Check(header.GetName() == "One" && header.GetCRC() == BUCRC().Generate("One"), "a new content keeps the name");
     Check(RZTexture::Load(pak, header).desc.width == 128, "the new content");
@@ -242,7 +242,7 @@ static void Swapped()
 
     CMChunk* data = pak.last().FindChildren(Gen_PostLoadData).back();
     Replace(pak, *data->FindChild(BinaryData_Data), CMChunk::Leaf(BinaryData_Data, 2, Noise(400)));
-    pak = Again(pak);
+    pak = Reload(pak);
     Check(RZBinaryData::Load(pak, resource(Gen_BinaryDataLibrary, 0)).data == Noise(400), "a part of the data");
     for (const CMChunk& child : pak.last().children)
         for (const CMChunk& inner : child.children)
@@ -257,7 +257,7 @@ static void Swapped()
     {
         data = pak.last().FindChildren(Gen_PostLoadData).back();
         Replace(pak, *data->FindChild(BinaryData_Data), CMChunk::Leaf(BinaryData_Data, 2, Noise(size)));
-        pak = Again(pak);
+        pak = Reload(pak);
         Check(RZBinaryData::Load(pak, resource(Gen_BinaryDataLibrary, 0)).data == Noise(size), "the size of a part");
         Check(pak.last().last().SerializedSize() % 4 == 0, "the alignment of a part");
     }

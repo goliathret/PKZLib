@@ -6,16 +6,16 @@ namespace GOEncounter
 {
     struct Spawner
     {
-        static constexpr uint32_t ClassId = 0x32018E95;
-        static constexpr uint32_t LogicId = 0xA168726B;
-        static constexpr uint32_t VersatileLogicId = 0xCE03C4D2;
+        static constexpr uint32_t kClassId = 0x32018E95;
+        static constexpr uint32_t kLogicId = 0xA168726B;
+        static constexpr uint32_t kVersatileLogicId = 0xCE03C4D2;
 
-        uint32_t field0C = 0, animation = UINT32_MAX, target = UINT32_MAX;
+        uint32_t checkPosition = 0, animation = UINT32_MAX, target = UINT32_MAX;
         uint32_t object18 = UINT32_MAX, preAnimation = UINT32_MAX, preAnimationMode = 0, templateObject = UINT32_MAX;
         std::vector<Event> onRemoved, onSpawn;
         uint32_t enemyClass = 0, object34 = UINT32_MAX, object38 = UINT32_MAX;
         std::vector<Event> onPreSpawn;
-        uint32_t field40 = 1, field44 = 1, field48 = 0, animationMode = 0, replaceActive = 0;
+        uint32_t field40 = 1, field44 = 1, randomDelay = 0, animationMode = 0, replaceActive = 0;
         std::vector<Event> onMessage4986C308, onMessage6AD3BAEC;
 
         struct ChildResources
@@ -78,10 +78,10 @@ namespace GOEncounter
                     request.wave18 == UINT32_MAX ? object38 : request.wave18};
         }
 
-        CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
+        CMChunk BuildParameters(uint32_t id = GOTrigger::kPrivateBlock) const
         {
-            Parameters p(id, 92, ClassId);
-            p.Set(12, field0C);
+            Parameters p(id, 92, kClassId);
+            p.Set(12, checkPosition);
             p.Set(16, animation);
             p.Set(20, target);
             p.Set(24, object18);
@@ -96,7 +96,7 @@ namespace GOEncounter
             p.Events(60, onPreSpawn);
             p.Set(64, field40);
             p.Set(68, field44);
-            p.Set(72, field48);
+            p.Set(72, randomDelay);
             p.Set(76, animationMode);
             p.Set(80, replaceActive);
             p.Events(84, onMessage4986C308);
@@ -106,9 +106,9 @@ namespace GOEncounter
 
         static Spawner Load(const CMChunk& block)
         {
-            detail::Reader r(block, 92, ClassId);
+            detail::Reader r(block, 92, kClassId);
             Spawner s;
-            s.field0C = r.Read(12);
+            s.checkPosition = r.Read(12);
             s.animation = r.Read(16);
             s.target = r.Read(20);
             s.object18 = r.Read(24);
@@ -123,7 +123,7 @@ namespace GOEncounter
             s.onPreSpawn = r.Events(60);
             s.field40 = r.Read(64);
             s.field44 = r.Read(68);
-            s.field48 = r.Read(72);
+            s.randomDelay = r.Read(72);
             s.animationMode = r.Read(76);
             s.replaceActive = r.Read(80);
             s.onMessage4986C308 = r.Events(84);
@@ -132,7 +132,7 @@ namespace GOEncounter
             return s;
         }
 
-        CMChunk BuildResource(const Object& object, uint32_t logicId = LogicId) const
+        CMChunk BuildResource(const Object& object, uint32_t logicId = kLogicId) const
         {
             return GOTrigger::detail::Resource(object, logicId, BuildParameters(object.blockId));
         }
@@ -198,8 +198,8 @@ namespace GOEncounter
             DelaySpawn = 0, WaitSpawn = 1, DelayPrepare = 2, CheckPosition = 3,
             WaitPrepare = 4, Idle = 0xFFFF
         };
-        static constexpr uint32_t SpawnSelf = 0x7E28C709;
-        static constexpr uint32_t PrepareSelf = 0x0D1B272A;
+        static constexpr uint32_t kSpawnSelfMessage = 0x7E28C709;
+        static constexpr uint32_t kPrepareSelfMessage = 0x0D1B272A;
         State CurrentState() const { return state; }
 
         bool HandleAction(const Event& event, uint64_t frame, FrameQueue& queue, ActionHost& host)
@@ -219,10 +219,10 @@ namespace GOEncounter
                 if (data.replaceActive && active)
                     ClearChild();
                 if (prepare)
-                    next = data.field48 ? State::DelayPrepare : State::WaitPrepare;
+                    next = data.randomDelay ? State::DelayPrepare : State::WaitPrepare;
                 else
-                    next = data.field48 && !data.field0C ? State::DelaySpawn : State::WaitSpawn;
-                Enter(data.field0C ? State::CheckPosition : next, frame, queue, host);
+                    next = data.randomDelay && !data.checkPosition ? State::DelaySpawn : State::WaitSpawn;
+                Enter(data.checkPosition ? State::CheckPosition : next, frame, queue, host);
                 return true;
             }
             case Action::KillEnemy:
@@ -273,13 +273,13 @@ namespace GOEncounter
             case State::WaitSpawn:
                 if (frame > reserved)
                 {
-                    host.PostSelf(SpawnSelf);
+                    host.PostSelf(kSpawnSelfMessage);
                     state = State::Idle;
                 }
                 break;
             case State::WaitPrepare:
                 if (frame > reserved)
-                    host.PostSelf(PrepareSelf);
+                    host.PostSelf(kPrepareSelfMessage);
                 break;
             case State::Idle: break;
             }
@@ -287,9 +287,9 @@ namespace GOEncounter
 
         bool DeliverSelf(uint32_t message, ActionHost& host)
         {
-            if (message != SpawnSelf && message != PrepareSelf)
-                return Message(message, host);
-            const bool prepare = message == PrepareSelf;
+            if (message != kSpawnSelfMessage && message != kPrepareSelfMessage)
+                return HandleMessage(message, host);
+            const bool prepare = message == kPrepareSelfMessage;
             if (active || (prepare && prepared))
                 return true;
             if (data.target == UINT32_MAX)
@@ -300,11 +300,11 @@ namespace GOEncounter
             return true;
         }
 
-        bool Message(uint32_t message, Host& host)
+        bool HandleMessage(uint32_t message, Host& host)
         {
             switch (message)
             {
-            case ArenaRuntime::ResetSpawner:
+            case ArenaRuntime::kResetSpawnerMessage:
                 ClearChild();
                 owner = UINT32_MAX;
                 reserved = 0;
@@ -313,7 +313,7 @@ namespace GOEncounter
             case 0x0C8862C2:
                 if (active)
                 {
-                    host.Notify(child, ArenaRuntime::ResetSpawner, false);
+                    host.Notify(child, ArenaRuntime::kResetSpawnerMessage, false);
                     child = UINT32_MAX;
                     active = false;
                 }
@@ -321,7 +321,7 @@ namespace GOEncounter
             case 0x00F0810B:
                 Dispatch(host, data.onRemoved);
                 if (owner != UINT32_MAX)
-                    host.Notify(owner, ArenaRuntime::RemovedMessage, false);
+                    host.Notify(owner, ArenaRuntime::kRemovedMessage, false);
                 break;
             case 0x4986C308: Dispatch(host, data.onMessage4986C308); break;
             case 0x6AD3BAEC: Dispatch(host, data.onMessage6AD3BAEC); break;
@@ -382,7 +382,7 @@ namespace GOEncounter
                 active = true;
             }
             if (!alreadyCounted && owner != UINT32_MAX)
-                host.Notify(owner, ArenaRuntime::AddedMessage, true);
+                host.Notify(owner, ArenaRuntime::kAddedMessage, true);
         }
 
         void ClearChild()

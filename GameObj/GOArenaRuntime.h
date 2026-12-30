@@ -10,13 +10,13 @@ namespace GOEncounter
     {
     public:
         enum class State { Idle, Pending, Running, Intermission, Finished };
-        static constexpr uint32_t DrainMessage = 0x3F341F60;
-        static constexpr uint32_t SpawnMessage = 0x0DD790B9;
-        static constexpr uint32_t AddedMessage = 0xE14DD703;
-        static constexpr uint32_t RemovedMessage = 0xB0385454;
-        static constexpr uint32_t ResetSpawner = 0xA7C97DFD;
-        static constexpr uint32_t Broadcast = 0xB03A44A9;
-        static constexpr size_t Capacity = 16;
+        static constexpr uint32_t kDrainMessage = 0x3F341F60;
+        static constexpr uint32_t kSpawnMessage = 0x0DD790B9;
+        static constexpr uint32_t kAddedMessage = 0xE14DD703;
+        static constexpr uint32_t kRemovedMessage = 0xB0385454;
+        static constexpr uint32_t kResetSpawnerMessage = 0xA7C97DFD;
+        static constexpr uint32_t kBroadcastMessage = 0xB03A44A9;
+        static constexpr size_t kQueueCapacity = 16;
 
         struct Spawn
         {
@@ -54,7 +54,7 @@ namespace GOEncounter
 
         void Reset(Host& host)
         {
-            ForSpawners(host, ResetSpawner);
+            ForSpawners(host, kResetSpawnerMessage);
             started = head = queued = dropped = 0;
             live = removals = 0;
             remaining = 0;
@@ -76,7 +76,7 @@ namespace GOEncounter
                 return;
             if (data.waves.empty())
                 return Stop(host);
-            Dispatch(host, data.actions24);
+            Dispatch(host, data.onStart);
             BeginWave(host);
         }
 
@@ -85,7 +85,7 @@ namespace GOEncounter
             if (state == State::Finished)
                 return;
             state = State::Finished;
-            Dispatch(host, data.actions20);
+            Dispatch(host, data.onFinish);
         }
 
         bool HandleAction(GOTrigger::Action action, Host& host)
@@ -117,26 +117,26 @@ namespace GOEncounter
             return true;
         }
 
-        bool Message(uint32_t id, Host& host)
+        bool HandleMessage(uint32_t id, Host& host)
         {
             switch (id)
             {
-            case DrainMessage:
+            case kDrainMessage:
                 if (queued)
                 {
                     const Spawn request = queue[head];
-                    head = (head + 1) % Capacity;
+                    head = (head + 1) % kQueueCapacity;
                     --queued;
                     if (!host.IsKilled(request.target))
                         host.Activate(request, false);
                 }
                 break;
-            case AddedMessage:
+            case kAddedMessage:
                 if (live == INT32_MAX)
                     throw std::overflow_error("Arena live count overflow");
                 ++live;
                 break;
-            case RemovedMessage:
+            case kRemovedMessage:
                 if (live == INT32_MIN || removals == INT32_MAX)
                     throw std::overflow_error("Arena removal count overflow");
                 --live;
@@ -144,7 +144,7 @@ namespace GOEncounter
                 break;
             case 0x5D3D2690: activationEnabled = state != State::Finished; break;
             case 0x2DE0D24C: Reset(host); break;
-            case 0xB22796AE: ForSpawners(host, Broadcast); break;
+            case 0xB22796AE: ForSpawners(host, kBroadcastMessage); break;
             default: return false;
             }
             return true;
@@ -180,7 +180,7 @@ namespace GOEncounter
             const auto& wave = data.waves[started - 1];
             if (remaining > 0)
                 remaining -= dt;
-            if (data.field1C)
+            if (data.repeatSpawns)
             {
                 if (removals > 0)
                     for (auto target : wave.spawners)
@@ -188,7 +188,7 @@ namespace GOEncounter
                         {
                             --removals;
                             Enqueue(target, wave);
-                            host.SendMessage(target, ResetSpawner);
+                            host.SendMessage(target, kResetSpawnerMessage);
                         }
                 return;
             }
@@ -209,7 +209,7 @@ namespace GOEncounter
         uint32_t ownerId;
         State state = State::Idle;
         bool activationEnabled = true;
-        std::array<Spawn, Capacity> queue{};
+        std::array<Spawn, kQueueCapacity> queue{};
         size_t started = 0, head = 0, queued = 0, dropped = 0;
         int32_t live = 0, removals = 0;
         float remaining = 0;
@@ -229,12 +229,12 @@ namespace GOEncounter
 
         void Enqueue(uint32_t target, const Arena::Wave& wave)
         {
-            if (queued == Capacity)
+            if (queued == kQueueCapacity)
             {
                 ++dropped;
                 return;
             }
-            queue[(head + queued) % Capacity] = Request(target, wave);
+            queue[(head + queued) % kQueueCapacity] = Request(target, wave);
             ++queued;
         }
 

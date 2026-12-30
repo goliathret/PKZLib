@@ -24,8 +24,8 @@ namespace pkztool
             for (size_t i = 0; i < diffuse.rgba.size(); i += 4)
             {
                 const size_t bin = Bin(&diffuse.rgba[i]);
-                total_[bin] += specular.rgba[i];
-                ++count_[bin];
+                totals[bin] += specular.rgba[i];
+                ++counts[bin];
             }
         }
 
@@ -33,16 +33,16 @@ namespace pkztool
         {
             std::vector<int> filled;
             for (int bin = 0; bin < kBins; ++bin)
-                if (count_[bin])
+                if (counts[bin])
                 {
-                    table_[bin] = float(total_[bin] / count_[bin]);
+                    table[bin] = float(totals[bin] / counts[bin]);
                     filled.push_back(bin);
                 }
             if (filled.empty())
                 throw std::runtime_error("there is no original suit to learn the shine from");
             for (int bin = 0; bin < kBins; ++bin)
             {
-                if (count_[bin])
+                if (counts[bin])
                     continue;
                 int best = filled.front(), least = INT32_MAX;
                 for (const int other : filled)
@@ -57,7 +57,7 @@ namespace pkztool
                         best = other;
                     }
                 }
-                table_[bin] = table_[best];
+                table[bin] = table[best];
             }
         }
 
@@ -74,7 +74,7 @@ namespace pkztool
             for (size_t i = 0; i < count; ++i)
             {
                 const Kind kind = kinds[i] = KindOf(&diffuse.rgba[i * 4]);
-                shine[i] = kind.lens ? float(kind.light) : table_[Bin(&diffuse.rgba[i * 4])];
+                shine[i] = kind.lens ? float(kind.light) : table[Bin(&diffuse.rgba[i * 4])];
                 if (kind.web)
                     webSum.Add(shine[i]);
                 if (kind.inside)
@@ -150,18 +150,18 @@ namespace pkztool
             return sum.Mean();
         }
 
-        std::vector<double> total_ = std::vector<double>(kBins);
-        std::vector<uint32_t> count_ = std::vector<uint32_t>(kBins);
-        std::vector<float> table_ = std::vector<float>(kBins);
+        std::vector<double> totals = std::vector<double>(kBins);
+        std::vector<uint32_t> counts = std::vector<uint32_t>(kBins);
+        std::vector<float> table = std::vector<float>(kBins);
     };
 
     class SuitEar
     {
     public:
-        explicit SuitEar(const BUImage::Image& diffuse) : box_(BoxOf(diffuse))
+        explicit SuitEar(const BUImage::Image& diffuse) : box(BoxOf(diffuse))
         {
-            const uint32_t w = box_[2], h = box_[3];
-            const BUImage::Image part = BUImage::Crop(diffuse, box_[0], box_[1], w, h);
+            const uint32_t w = box[2], h = box[3];
+            const BUImage::Image part = BUImage::Crop(diffuse, box[0], box[1], w, h);
             std::vector<uint8_t> open(size_t(w) * h), red(open.size()), blue(open.size());
             std::vector<uint32_t> xs, ys;
             for (uint32_t y = 0; y < h; ++y)
@@ -214,12 +214,12 @@ namespace pkztool
                     }
                 grown = std::move(next);
             }
-            mask_.resize(grown.size());
+            mask.resize(grown.size());
             for (size_t i = 0; i < grown.size(); ++i)
-                mask_[i] = grown[i] && (island[i] || red[i]) && !blue[i];
+                mask[i] = grown[i] && (island[i] || red[i]) && !blue[i];
         }
 
-        void Carry(BUImage::Image& target, const BUImage::Image& original) const
+        void CopyEar(BUImage::Image& target, const BUImage::Image& original) const
         {
             const auto to = BoxOf(target), from = BoxOf(original);
             const BUImage::Image patch = BUImage::Resize(BUImage::Crop(original, from[0], from[1], from[2], from[3]),
@@ -227,8 +227,8 @@ namespace pkztool
             for (uint32_t y = 0; y < to[3]; ++y)
                 for (uint32_t x = 0; x < to[2]; ++x)
                 {
-                    const size_t place = size_t(y * box_[3] / to[3]) * box_[2] + x * box_[2] / to[2];
-                    if (mask_[place])
+                    const size_t place = size_t(y * box[3] / to[3]) * box[2] + x * box[2] / to[2];
+                    if (mask[place])
                         std::copy_n(&patch.rgba[(size_t(y) * to[2] + x) * 4], 4,
                                     &target.rgba[(size_t(to[1] + y) * target.width + to[0] + x) * 4]);
                 }
@@ -274,8 +274,8 @@ namespace pkztool
             return out;
         }
 
-        std::array<uint32_t, 4> box_;
-        std::vector<uint8_t> mask_;
+        std::array<uint32_t, 4> box;
+        std::vector<uint8_t> mask;
     };
 
     inline BUImage::Image DimRed(const BUImage::Image& specular, const BUImage::Image& diffuse, float gain)

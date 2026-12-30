@@ -174,7 +174,7 @@ namespace GOEncounter
 
     struct PatrolPoint
     {
-        static constexpr uint32_t ClassId = 0xDCA8DFA2;
+        static constexpr uint32_t kClassId = 0xDCA8DFA2;
         struct Link { uint32_t point, weight; };
         struct Animation { uint32_t flag, animation; };
 
@@ -221,13 +221,13 @@ namespace GOEncounter
             return UINT32_MAX;
         }
 
-        CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
+        CMChunk BuildParameters(uint32_t id = GOTrigger::kPrivateBlock) const
         {
             if (animations.size() > 3)
                 throw std::invalid_argument("Patrol point exceeds three animation slots");
             TotalWeight();
             ActionMask();
-            Parameters p(id, 48, ClassId);
+            Parameters p(id, 48, kClassId);
             p.Set(12, GOTrigger::detail::FloatBits(duration));
             p.Set(16, mode);
             p.Array(20, animations.size());
@@ -256,7 +256,7 @@ namespace GOEncounter
 
         static PatrolPoint Load(const CMChunk& source)
         {
-            detail::Reader r(source, 48, ClassId);
+            detail::Reader r(source, 48, kClassId);
             PatrolPoint point;
             point.duration = r.Read<float>(12);
             point.mode = r.Read(16);
@@ -283,7 +283,7 @@ namespace GOEncounter
 
     struct Arena
     {
-        static constexpr uint32_t ClassId = 0x0C124605;
+        static constexpr uint32_t kClassId = 0x0C124605;
         struct Wave
         {
             float delay = 0;
@@ -295,12 +295,12 @@ namespace GOEncounter
         };
 
         std::vector<Wave> waves;
-        uint32_t field10 = UINT32_MAX, field14 = 0, field18 = 0, field1C = 0;
-        std::vector<Event> actions20, actions24;
+        uint32_t field10 = UINT32_MAX, field14 = 0, field18 = 0, repeatSpawns = 0;
+        std::vector<Event> onFinish, onStart;
 
-        CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
+        CMChunk BuildParameters(uint32_t id = GOTrigger::kPrivateBlock) const
         {
-            Parameters p(id, 40, ClassId);
+            Parameters p(id, 40, kClassId);
             p.Array(12, waves.size());
             for (const Wave& wave : waves)
             {
@@ -315,9 +315,9 @@ namespace GOEncounter
             p.Set(16, field10);
             p.Set(20, field14);
             p.Set(24, field18);
-            p.Set(28, field1C);
-            p.Events(32, actions20);
-            p.Events(36, actions24);
+            p.Set(28, repeatSpawns);
+            p.Events(32, onFinish);
+            p.Events(36, onStart);
             for (size_t i = 0; i < waves.size(); ++i)
             {
                 const size_t base = 40 + i * 44;
@@ -330,14 +330,14 @@ namespace GOEncounter
 
         static Arena Load(const CMChunk& source)
         {
-            detail::Reader r(source, 40, ClassId);
+            detail::Reader r(source, 40, kClassId);
             Arena arena;
             arena.field10 = r.Read(16);
             arena.field14 = r.Read(20);
             arena.field18 = r.Read(24);
-            arena.field1C = r.Read(28);
-            arena.actions20 = r.Events(32);
-            arena.actions24 = r.Events(36);
+            arena.repeatSpawns = r.Read(28);
+            arena.onFinish = r.Events(32);
+            arena.onStart = r.Events(36);
             r.Array(12, 44, 0x7539C0BC, [&](size_t at) {
                 arena.waves.push_back({r.Read<float>(at + 12), r.Read<int32_t>(at + 16),
                                        r.Read<float>(at + 20), r.Read(at + 24), r.Read(at + 28),

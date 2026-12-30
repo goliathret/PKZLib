@@ -202,11 +202,11 @@ int main()
 
     using namespace GOTrigger;
     const Object object{0x110011, "TestClock"};
-    const auto clock = Timer(object, 1, {{Self, Action::StartTimer}});
+    const auto clock = Timer(object, 1, {{kSelf, Action::StartTimer}});
     Reject([&] { PKChunkBuilders::GameObjects({clock, clock}); });
     Reject([&] { Timer(object, 0, {}); });
     Reject([&] { Counter(object, {{3, {}}, {2, {}}}); });
-    Reject([&] { Timer(object, 1, std::vector<Event>(3300, {Self, Action::StartTimer})); });
+    Reject([&] { Timer(object, 1, std::vector<Event>(3300, {kSelf, Action::StartTimer})); });
     PKPackageBuilder builder;
     builder.packageId = 22;
     builder.gameObjects = {clock};

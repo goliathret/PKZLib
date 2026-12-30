@@ -100,7 +100,7 @@ def catalog(paths):
     return classes, logic, {k: sorted(v) for k, v in objects.items()}
 
 
-def interpret(raw, kind, offset):
+def decode_fields(raw, kind, offset):
     labels = LAYOUTS.get(kind, "").split()
     fields = {}
     for i, (value,) in enumerate(struct.iter_unpack(">I", raw)):
@@ -129,7 +129,7 @@ def decode_params(data, classes, objects):
     if kind is None and key == 0xa90612c0 and fixed == total == 12:
         kind = "Empty"
     result = dict(hash=word(checksum), classId=word(key), parameterType=kind,
-                  fields=interpret(data[16:4+fixed], kind, 0), records=[],
+                  fields=decode_fields(data[16:4+fixed], kind, 0), records=[],
                   padding=data[4+total:].hex())
     if kind in ("VOContext", "HUDSavingData") and fixed >= 16:
         relative, count = struct.unpack_from(">HH", data, 16)
@@ -223,7 +223,7 @@ def decode_params(data, classes, objects):
         name = classes.get(word(tag))
         if not name or size < 12 or size % 4 or cursor + size > total:
             break
-        fields = interpret(data[cursor+16:cursor+4+size], name, cursor)
+        fields = decode_fields(data[cursor+16:cursor+4+size], name, cursor)
         register(fields, cursor)
         record = dict(offset=word(cursor), type=name, classId=word(tag), unknown=word(unknown), fields=fields)
         if name == "EventBlock" and "target" in fields:

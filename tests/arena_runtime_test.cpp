@@ -34,8 +34,8 @@ static void CheckQueue()
 {
     Arena a;
     a.field10 = 12;
-    a.actions24 = {{9, Action::StartTimer}};
-    a.actions20 = {{10, Action::StopTimer}};
+    a.onStart = {{9, Action::StartTimer}};
+    a.onFinish = {{10, Action::StopTimer}};
     Arena::Wave wave;
     wave.spawners = {7, 8};
     wave.start = {{11, Action::StartTimer}};
@@ -52,33 +52,33 @@ static void CheckQueue()
     r.Update(1, 2, host);
     r.Update(1, 2, host);
     CHECK(host.drains == 1 && r.Queued() == 2 && r.Remaining() == 1);
-    r.Message(Runtime::DrainMessage, host);
+    r.HandleMessage(Runtime::kDrainMessage, host);
     const auto& request = host.requests.at(0);
     CHECK(request.target == 7 && request.owner == 42 && request.arena10 == 12);
     CHECK(request.wave1C == 4 && request.wave18 == 3 && host.posts == 0);
     host.killed = 8;
-    r.Message(Runtime::AddedMessage, host);
+    r.HandleMessage(Runtime::kAddedMessage, host);
     r.Update(2, 2, host);
-    r.Message(Runtime::DrainMessage, host);
+    r.HandleMessage(Runtime::kDrainMessage, host);
     CHECK(r.Queued() == 0 && host.requests.size() == 1 && r.Live() == 1);
     r.Update(3, 1, host);
     CHECK(r.CurrentState() == State::Intermission && host.actions.back() == 12);
     r.Update(4, 1, host);
     CHECK(r.CurrentState() == State::Intermission);
-    r.Message(Runtime::RemovedMessage, host);
+    r.HandleMessage(Runtime::kRemovedMessage, host);
     r.Update(5, 0, host);
     CHECK(r.CurrentState() == State::Finished && host.actions.back() == 10);
-    r.Message(0x5D3D2690, host);
+    r.HandleMessage(0x5D3D2690, host);
     r.Reset(host);
     CHECK(!r.HandleAction(Action::StartArena, host));
-    CHECK(host.messages.size() == 1 && host.messages[0] == Runtime::ResetSpawner);
-    r.Message(0x5D3D2690, host);
+    CHECK(host.messages.size() == 1 && host.messages[0] == Runtime::kResetSpawnerMessage);
+    r.HandleMessage(0x5D3D2690, host);
     r.HandleAction(Action::PreSpawnArena, host);
     r.PreSpawn();
     CHECK(r.Queued() == 2);
     r.Update(6, 0, host);
-    r.Message(Runtime::DrainMessage, host);
-    r.Message(Runtime::DrainMessage, host);
+    r.HandleMessage(Runtime::kDrainMessage, host);
+    r.HandleMessage(Runtime::kDrainMessage, host);
     r.Start(host);
     CHECK(r.Queued() == 0 && host.posts == 1);
     r.HandleAction(Action::DeactivateArena, host);
@@ -100,8 +100,8 @@ static void CheckTransitions()
     CHECK(r.CurrentState() == State::Running);
     for (int i = 0; i < 3; ++i)
     {
-        r.Message(Runtime::AddedMessage, host);
-        r.Message(Runtime::RemovedMessage, host);
+        r.HandleMessage(Runtime::kAddedMessage, host);
+        r.HandleMessage(Runtime::kRemovedMessage, host);
     }
     r.Update(2, 1, host);
     CHECK(r.Removals() == 1 && r.Remaining() == 0.25f);
@@ -131,19 +131,19 @@ static void CheckLimits()
     CHECK(full.Queued() == 16 && full.Dropped() == 1);
     for (uint32_t i = 0; i < 16; ++i)
     {
-        full.Message(Runtime::DrainMessage, host);
+        full.HandleMessage(Runtime::kDrainMessage, host);
         CHECK(host.requests.at(i).target == i);
     }
-    arena.field1C = 1;
+    arena.repeatSpawns = 1;
     arena.waves.front().spawners = {7};
     Runtime repeat(arena, 1);
     repeat.Start(host);
-    repeat.Message(Runtime::DrainMessage, host);
-    repeat.Message(Runtime::AddedMessage, host);
-    repeat.Message(Runtime::RemovedMessage, host);
+    repeat.HandleMessage(Runtime::kDrainMessage, host);
+    repeat.HandleMessage(Runtime::kAddedMessage, host);
+    repeat.HandleMessage(Runtime::kRemovedMessage, host);
     repeat.Update(1, 1, host);
     CHECK(repeat.Queued() == 1 && repeat.Removals() == 0 && repeat.CurrentState() == State::Running);
-    CHECK(host.messages.back() == Runtime::ResetSpawner);
+    CHECK(host.messages.back() == Runtime::kResetSpawnerMessage);
     bool rejected = false;
     try { repeat.Update(2, std::numeric_limits<float>::quiet_NaN(), host); }
     catch (const std::invalid_argument&) { rejected = true; }
@@ -165,15 +165,15 @@ static void Replay(const Arena& arena)
             const unsigned drains = host.drains;
             r.Update(++frame, 0, host);
             CHECK(host.drains == drains + 1);
-            r.Message(Runtime::DrainMessage, host);
+            r.HandleMessage(Runtime::kDrainMessage, host);
         }
         CHECK(host.requests.size() == before + wave.spawners.size());
         for (size_t i = 0; i < wave.spawners.size(); ++i)
             CHECK(host.requests[before+i].target == wave.spawners[i]);
         for (int i = 0; i < wave.endEnemyCount; ++i)
         {
-            r.Message(Runtime::AddedMessage, host);
-            r.Message(Runtime::RemovedMessage, host);
+            r.HandleMessage(Runtime::kAddedMessage, host);
+            r.HandleMessage(Runtime::kRemovedMessage, host);
         }
         r.Update(++frame, 0, host);
         CHECK(r.CurrentState() == State::Intermission);
@@ -196,7 +196,7 @@ int main(int argc, char** argv)
             root.ForEachDescendant([&](const CMChunk& c) {
                 size_t cursor = 8;
                 if (c.GetMaskedID() != GenSub_ParamBlock || c.data.size() < 16 ||
-                    c.Read<uint32_t>(cursor) != Arena::ClassId)
+                    c.Read<uint32_t>(cursor) != Arena::kClassId)
                     return;
                 auto arena = Arena::Load(c);
                 Replay(arena);

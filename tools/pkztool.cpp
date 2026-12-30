@@ -330,7 +330,7 @@ namespace
         }
     }
 
-    std::string LibraryKind(const CMChunk& lib)
+    std::string LibraryKindName(const CMChunk& lib)
     {
         std::string s = ToString(lib.GetIDToEnum());
         if (s.rfind("Gen_", 0) == 0)
@@ -359,7 +359,7 @@ namespace
             for (const CMChunk& lib : root.children)
             {
                 const std::vector<const CMChunk*> resources = lib.FindChildren(GenSub_Resource);
-                const std::string libKind = LibraryKind(lib);
+                const std::string libKind = LibraryKindName(lib);
                 if (resources.empty() || libKind.find(kind) == std::string::npos)
                     continue;
                 ++listed;
@@ -388,7 +388,7 @@ namespace
         return 0;
     }
 
-    int TextureExport(const std::string& path, const std::string& name, const std::string& out)
+    int ExportTexture(const std::string& path, const std::string& name, const std::string& out)
     {
         PKPackage pkg;
         pkg.isLittleEndian = gLittleEndian;
@@ -487,7 +487,7 @@ namespace
                 if (resource.GetMaskedID() == GenSub_ParamBlock && resource.data.size() >= 16)
                 {
                     size_t pos = 8;
-                    if (resource.Read<uint32_t>(pos) == GOEncounter::EnemyExtraData::ClassId)
+                    if (resource.Read<uint32_t>(pos) == GOEncounter::EnemyExtraData::kClassId)
                     {
                         const auto data = GOEncounter::EnemyExtraData::Load(resource);
                         std::printf("EnemyExtraData enemyClass=%u grunts=%zu\n", data.enemyClass, data.grunts.size());
@@ -506,7 +506,7 @@ namespace
                         continue;
                     size_t cursor = 8;
                     const auto tag = block->Read<uint32_t>(cursor);
-                    if (tag == GOEncounter::PatrolPoint::ClassId)
+                    if (tag == GOEncounter::PatrolPoint::kClassId)
                     {
                         auto point = GOEncounter::PatrolPoint::Load(*block);
                         auto obj = GOEncounter::InlineObject::Load(resource);
@@ -518,7 +518,7 @@ namespace
                             std::printf("  next=%08X weight=%u\n", link.point, link.weight);
                         ++patrols;
                     }
-                    else if (tag == GOEncounter::Arena::ClassId)
+                    else if (tag == GOEncounter::Arena::kClassId)
                     {
                         auto arena = GOEncounter::Arena::Load(*block);
                         auto obj = GOEncounter::InlineObject::Load(resource);
@@ -535,7 +535,7 @@ namespace
                         }
                         ++arenas;
                     }
-                    else if (tag == GOEncounter::Spawner::ClassId)
+                    else if (tag == GOEncounter::Spawner::kClassId)
                     {
                         auto spawner = GOEncounter::Spawner::Load(*block);
                         auto obj = GOEncounter::InlineObject::Load(resource);
@@ -622,7 +622,7 @@ int main(int argc, char** argv)
         if (cmd == "make-strings") return MakeStrings(rest, argv + i);
         if (cmd == "list" && rest == 1) return List(argv[i], "");
         if (cmd == "list" && rest >= 2) return List(argv[i + 1], argv[i]);
-        if (cmd == "texture" && rest >= 3) return TextureExport(argv[i], argv[i + 1], argv[i + 2]);
+        if (cmd == "texture" && rest >= 3) return ExportTexture(argv[i], argv[i + 1], argv[i + 2]);
         if (cmd == "retexture" && rest >= 4 && rest % 2 == 0) return Retexture(argv[i], argv[i + 1], rest - 2, argv + i + 2);
         if (cmd == "picture" && rest >= 4) return pkztool::Picture(rest, argv + i, gLittleEndian);
         if (cmd == "unused-textures" && rest >= 1) return pkztool::UnusedTextures(rest, argv + i, gLittleEndian);

@@ -34,7 +34,7 @@ namespace pkztool
         return f.good();
     }
 
-    inline std::string SiblingSpelling(const std::string& p)
+    inline std::string SwapPackageExtension(const std::string& p)
     {
         const size_t dot = p.rfind('.');
         if (dot == std::string::npos)
@@ -51,7 +51,7 @@ namespace pkztool
     {
         if (IsAbsolute(p))
             return p;
-        const std::string sibling = SiblingSpelling(p);
+        const std::string sibling = SwapPackageExtension(p);
         for (const std::string& name : { p, sibling })
         {
             if (name.empty())
@@ -150,7 +150,7 @@ namespace pkztool
         return true;
     }
 
-    inline uint32_t CrcOrName(const std::string& v)
+    inline uint32_t ParseCRC(const std::string& v)
     {
         if (v.size() > 2 && v[0] == '0' && (v[1] == 'x' || v[1] == 'X'))
             return static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 16));
@@ -172,10 +172,10 @@ namespace pkztool
             else if (k == "prio") prio = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 0));
             else if (k == "flags") flags = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 0));
             else if (k == "textflags") textFlags = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 0));
-            else if (k == "parent") parent = CrcOrName(v);
-            else if (k == "texture") texture = CrcOrName(v);
-            else if (k == "style") { style = CrcOrName(v); hasStyle = true; }
-            else if (k == "string") string = CrcOrName(v);
+            else if (k == "parent") parent = ParseCRC(v);
+            else if (k == "texture") texture = ParseCRC(v);
+            else if (k == "style") { style = ParseCRC(v); hasStyle = true; }
+            else if (k == "string") string = ParseCRC(v);
             else if (k == "rect") { if (!ParseFloats(v, rect, 4)) throw std::runtime_error(where + "bad rect"); }
             else if (k == "wide") { if (!ParseFloats(v, wide, 4)) throw std::runtime_error(where + "bad wide rect"); hasWide = true; }
             else if (k == "align") { float a[2]; if (!ParseFloats(v, a, 2)) throw std::runtime_error(where + "bad align"); alignH = uint32_t(a[0]); alignV = uint32_t(a[1]); }
@@ -373,12 +373,12 @@ namespace pkztool
                 const BUImage::Image oldNormal = sources.GetPicture(find(t[2]), t[3] + "_N[Hi]");
                 const BUImage::Image oldSpecular = sources.GetPicture(find(t[2]), t[3] + "_S[Hi]");
                 BUImage::Image diffuse = BUImage::Load(find(t[4]));
-                BUImage::Image normal = NormalForGame(BUImage::Load(find(t[5])));
+                BUImage::Image normal = SwizzleNormalMap(BUImage::Load(find(t[5])));
                 BUImage::Image specular = shine->Make(diffuse, oldDiffuse, oldSpecular);
                 const SuitEar ear(oldDiffuse);
-                ear.Carry(diffuse, oldDiffuse);
-                ear.Carry(normal, oldNormal);
-                ear.Carry(specular, oldSpecular);
+                ear.CopyEar(diffuse, oldDiffuse);
+                ear.CopyEar(normal, oldNormal);
+                ear.CopyEar(specular, oldSpecular);
                 using Color = RZTexture::DdsColor;
                 b.textures.push_back(RZTexture::FromImage(t[1] + "_D", diffuse, BUDds::kDXT1, options.levels));
                 b.textures.push_back(RZTexture::FromImage(t[1] + "_N", normal, BUDds::kDXT5, options.levels,

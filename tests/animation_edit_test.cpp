@@ -152,7 +152,7 @@ size_t CountEvents(const RZAnimEdit& edit)
     const size_t rows = times->data.size() / 12;
     return list->children.size() == rows + 1 && rows == edit.events.size() ? rows : SIZE_MAX;
 }
-RZAnimEdit Again(const RZAnimEdit& edit)
+RZAnimEdit Reload(const RZAnimEdit& edit)
 {
     const auto bytes = RZAnimEdit::BuildPackage({edit}, 900).Serialize();
     PKPackage package;
@@ -164,7 +164,7 @@ RZAnimEdit Again(const RZAnimEdit& edit)
 void WriteAndRead(bool little)
 {
     const auto clip = Clip(little, 99, 1);
-    const auto back = Again(clip);
+    const auto back = Reload(clip);
     Check(back.isLittleEndian == little, "The byte order was not kept");
     Check(back.clip.info.hierarchyCRC == kRig && Near(back.clip.info.duration, 1), "The info was not kept");
     Check(CountEvents(back) == 3, "The events were lost");
@@ -196,7 +196,7 @@ void Keep(bool little)
 {
     auto clip = Clip(little, 99, 1);
     clip.KeepBones([](uint32_t bone) { return bone == kArm; });
-    const auto back = Again(clip);
+    const auto back = Reload(clip);
     Check(back.clip.tracks.size() == 1 && Has(back, kArm) && back.clip.info.boneCount == 1,
           "A bone that was cut away is still there");
     Check(Near(back.clip.Sample(Rig(), .5f)[1].translation[1], 1), "The kept bone changed");
@@ -209,14 +209,14 @@ void Merge(bool little)
     const auto takesRoot = [](uint32_t bone) { return bone == kRoot; };
     auto holds = clip;
     holds.MergeBones(part, takesRoot);
-    holds = Again(holds);
+    holds = Reload(holds);
     Check(holds.clip.tracks.size() == 2, "Merging made a second track for a bone");
     Check(Near(holds.clip.Sample(Rig(), .25f)[0].translation[0], .5f), "The part did not replace the bone");
     Check(Near(holds.clip.Sample(Rig(), .9f)[0].translation[0], 1), "A short part did not hold its end");
     Check(CountEvents(holds) == 3, "Events came along unasked");
     auto repeats = clip;
     repeats.MergeBones(part, takesRoot, true, true);
-    repeats = Again(repeats);
+    repeats = Reload(repeats);
     auto start = part;
     start.events[0].time = 0;
     auto once = clip;
@@ -235,7 +235,7 @@ void Turn(bool little)
 {
     auto clip = Clip(little, 99, 1);
     clip.RotateBone(kRoot, {0, 1, 0, 0}, 0, 180);
-    clip = Again(clip);
+    clip = Reload(clip);
     const auto rig = Rig();
     const auto half = rig.WorldPose(clip.clip.Sample(rig, .5f));
     const auto end = rig.WorldPose(clip.clip.Sample(rig, 1));
@@ -248,7 +248,7 @@ void Cut(bool little)
 {
     auto clip = Clip(little, 99, 1);
     clip.Cut(.4f, .8f);
-    clip = Again(clip);
+    clip = Reload(clip);
     Check(Near(clip.clip.info.duration, .4f), "The cut clip has the wrong length");
     Check(Near(clip.clip.Sample(Rig(), 0)[0].translation[0], .4f) &&
               Near(clip.clip.Sample(Rig(), .4f)[0].translation[0], .8f),
@@ -263,7 +263,7 @@ void References(bool little)
 {
     auto clip = Clip(little, 99, 1);
     clip.references.push_back({kSound, kSoundCRC});
-    clip = Again(clip);
+    clip = Reload(clip);
     Check(clip.references.size() == 1 && clip.references[0].crc == kSoundCRC, "The reference was lost");
     auto both = clip;
     both.events[2].parameters = both.events[0].parameters;
@@ -291,7 +291,7 @@ void Motion(bool little)
     };
     auto cut = walk();
     cut.Cut(.4f, .8f);
-    cut = Again(cut);
+    cut = Reload(cut);
     for (const float time : {0.f, .2f, .4f})
     {
         const auto pose = cut.clip.Sample(Rig(), time)[0], want = walk().clip.Sample(Rig(), time)[0];
@@ -302,7 +302,7 @@ void Motion(bool little)
     auto part = walk(), rounds = walk();
     part.Cut(0, .5f);
     rounds.MergeBones(part, [](uint32_t bone) { return bone == kRoot; }, true);
-    rounds = Again(rounds);
+    rounds = Reload(rounds);
     for (int i = 0; i <= 30; ++i)
     {
         const auto pose = rounds.clip.Sample(Rig(), i * kFrame)[0], want = walk().clip.Sample(Rig(), i * kFrame)[0];
@@ -317,7 +317,7 @@ void Jump(bool little)
     for (auto& track : clip.clip.tracks)
         if (track.boneCRC == kArm)
             track.translation = {{0, .5f, {}, {}, false}, {.5f, .5f, {}, {3, 0, 0, 0}, true}};
-    clip = Again(clip);
+    clip = Reload(clip);
     Check(Near(clip.clip.Sample(Rig(), .4f)[1].translation[0], 0) &&
               Near(clip.clip.Sample(Rig(), .9f)[1].translation[0], 3),
           "A jump keeps the value before it");
@@ -358,7 +358,7 @@ void Samples(bool little)
     for (int i = 0; i <= 30; ++i)
         frames[i].translation = {i < 15 ? 0.f : 1.f, i * .1f, 0, 0};
     clip.SetSamples(kHand, frames, true, false, false);
-    clip = Again(clip);
+    clip = Reload(clip);
     Check(Has(clip, kHand) && clip.clip.tracks.size() == 3, "The new bone has no track");
     for (const auto& track : clip.clip.tracks)
         if (track.boneCRC == kHand)
@@ -392,7 +392,7 @@ void Rename(bool little)
     auto same = Clip(little, 99, 1);
     same.Rename("MY SHOT");
     Check(clip.crc != 99 && clip.crc == same.crc, "The CRC does not come from the name");
-    Check(Again(clip).clip.name == "My Shot", "The new name was not written");
+    Check(Reload(clip).clip.name == "My Shot", "The new name was not written");
     Check(Rejects([&] { clip.Rename(std::string(64, 'a')); }), "A name was accepted that does not fit");
 }
 } // namespace

@@ -16,7 +16,7 @@ int main(int argc, char** argv)
     builder.packageId = 3900;
     builder.packageName = "Pulse";
     builder.gameObjects = {
-        Timer({timer, "PulseClock"}, 1.0f, {{Self, Action::StartTimer}, {counter, Action::IncrementCounter}}),
+        Timer({timer, "PulseClock"}, 1.0f, {{kSelf, Action::StartTimer}, {counter, Action::IncrementCounter}}),
         Counter({counter, "PulseCount"}, {{3, {{timer, Action::StopTimer}}}}),
         MultiTimer({sequence, "PulseSequence"}, {{0.5f, {{timer, Action::StartTimer}}},
                                                  {180.f, {{counter, Action::ResetCounter}}, true}})

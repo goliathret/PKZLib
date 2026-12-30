@@ -6,8 +6,8 @@ namespace GOEncounter
 {
     struct EnemyExtraData
     {
-        static constexpr uint32_t ClassId = 0x865EDC44;
-        static constexpr uint32_t ItemId = 0x28F8F2D4;
+        static constexpr uint32_t kClassId = 0x865EDC44;
+        static constexpr uint32_t kGruntClassId = 0x28F8F2D4;
         struct Grunt
         {
             uint32_t primary = UINT32_MAX, common = UINT32_MAX, secondary = UINT32_MAX;
@@ -41,14 +41,14 @@ namespace GOEncounter
         uint32_t enemyClass = 0;
         std::vector<Grunt> grunts;
 
-        CMChunk BuildParameters(uint32_t id = GOTrigger::PrivateBlock) const
+        CMChunk BuildParameters(uint32_t id = GOTrigger::kPrivateBlock) const
         {
-            Parameters p(id, 20, ClassId);
+            Parameters p(id, 20, kClassId);
             p.Array(12, grunts.size());
             p.Set(16, enemyClass);
             for (const auto& g : grunts)
             {
-                p.Header(52, ItemId);
+                p.Header(52, kGruntClassId);
                 for (auto value : {g.primary, g.common, g.secondary, g.primaryWeight, g.secondaryWeight,
                                    g.silentWeight, g.primary1, g.primary2, g.secondary1, g.secondary2})
                     p.leaf.Append<uint32_t>(value);
@@ -58,10 +58,10 @@ namespace GOEncounter
 
         static EnemyExtraData Load(const CMChunk& block)
         {
-            detail::Reader r(block, 20, ClassId);
+            detail::Reader r(block, 20, kClassId);
             EnemyExtraData result;
             result.enemyClass = r.Read(16);
-            r.Array(12, 52, ItemId, [&](size_t at) {
+            r.Array(12, 52, kGruntClassId, [&](size_t at) {
                 result.grunts.push_back({r.Read(at+12), r.Read(at+16), r.Read(at+20), r.Read(at+24),
                     r.Read(at+28), r.Read(at+32), r.Read(at+36), r.Read(at+40), r.Read(at+44), r.Read(at+48)});
             });
@@ -90,7 +90,7 @@ namespace GOEncounter
             virtual void StopMaterial(uint32_t material) = 0;
         };
         struct Shared { uint32_t corpseCounter = 0; };
-        static constexpr size_t Capacity = 5;
+        static constexpr size_t kQueueCapacity = 5;
 
         explicit EnemyRuntime(uint32_t type, Handler handler = Handler::Base)
             : enemyClass(type), handler(handler) {}
@@ -178,7 +178,7 @@ namespace GOEncounter
             if (!count)
                 return false;
             const auto cmd = queue[head];
-            head = (head + 1) % Capacity;
+            head = (head + 1) % kQueueCapacity;
             --count;
             if (cmd.kind == 4)
             {
@@ -204,17 +204,17 @@ namespace GOEncounter
         uint32_t enemyClass;
         Handler handler;
         bool invincible = false, holdFlag = false;
-        std::array<Command, Capacity> queue{};
+        std::array<Command, kQueueCapacity> queue{};
         size_t head = 0, count = 0, dropped = 0;
 
         void Push(uint32_t kind, uint32_t target)
         {
-            if (count == Capacity)
+            if (count == kQueueCapacity)
             {
                 ++dropped;
                 return;
             }
-            queue[(head + count) % Capacity] = {kind, target};
+            queue[(head + count) % kQueueCapacity] = {kind, target};
             ++count;
         }
 

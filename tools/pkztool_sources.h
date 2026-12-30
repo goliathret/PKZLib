@@ -75,7 +75,7 @@ namespace pkztool
     class SourcePackages
     {
     public:
-        explicit SourcePackages(bool littleEndian) : littleEndian_(littleEndian) {}
+        explicit SourcePackages(bool littleEndian) : littleEndian(littleEndian) {}
 
         RZTexture GetTexture(const std::string& path, const std::string& name)
         {
@@ -128,19 +128,19 @@ namespace pkztool
     private:
         const PKPackage& Get(const std::string& path)
         {
-            std::unique_ptr<PKPackage>& package = packages_[path];
+            std::unique_ptr<PKPackage>& package = packages[path];
             if (!package)
             {
                 auto loaded = std::make_unique<PKPackage>();
-                loaded->isLittleEndian = littleEndian_;
+                loaded->isLittleEndian = littleEndian;
                 loaded->ReadFromFile(path);
                 package = std::move(loaded);
             }
             return *package;
         }
 
-        bool littleEndian_;
-        std::map<std::string, std::unique_ptr<PKPackage>> packages_;
+        bool littleEndian;
+        std::map<std::string, std::unique_ptr<PKPackage>> packages;
     };
 
     struct PictureOptions
@@ -173,7 +173,7 @@ namespace pkztool
         }
     };
 
-    inline BUImage::Image NormalForGame(BUImage::Image image)
+    inline BUImage::Image SwizzleNormalMap(BUImage::Image image)
     {
         for (size_t i = 0; i < image.rgba.size(); i += 4)
         {
@@ -191,7 +191,7 @@ namespace pkztool
             image = BUImage::Resize(image, options.width, options.height,
                                     options.color == Color::Gamma ? BUImage::Alpha::Coverage : BUImage::Alpha::Data);
         if (options.color == Color::NormalMap)
-            return RZTexture::FromImage(name, NormalForGame(std::move(image)), BUDds::kDXT5, options.levels,
+            return RZTexture::FromImage(name, SwizzleNormalMap(std::move(image)), BUDds::kDXT5, options.levels,
                                         options.color, options.scale);
         if (options.fourCC)
             return RZTexture::FromImage(name, image, options.fourCC, options.levels, options.color, options.scale);

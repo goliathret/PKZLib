@@ -143,7 +143,7 @@ int main(int argc, char** argv)
             root.ForEachDescendant([&](const CMChunk& c) {
                 size_t offset = 8;
                 if (c.GetMaskedID() == GenSub_ParamBlock && c.data.size() >= 16 &&
-                    c.Read<uint32_t>(offset) == PatrolPoint::ClassId)
+                    c.Read<uint32_t>(offset) == PatrolPoint::kClassId)
                 {
                     Replay(PatrolPoint::Load(c));
                     ++count;

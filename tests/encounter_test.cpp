@@ -39,7 +39,7 @@ struct SpawnHost : SpawnerRuntime::ActionHost
     void SendAction(const Event& e) override { trace.push_back(e.target); }
     void Notify(uint32_t id, uint32_t message, bool posted) override
     {
-        Check(id == 55 && posted == (message == ArenaRuntime::AddedMessage));
+        Check(id == 55 && posted == (message == ArenaRuntime::kAddedMessage));
         trace.push_back(message);
     }
     bool IsKilled(uint32_t) const override { return killed; }
@@ -66,11 +66,11 @@ static void CheckActions()
     Check(host.trace.empty());
     first.Tick(0, 11, queue, host);
     second.Tick(0, 11, queue, host);
-    Check(host.trace == std::vector<uint32_t>{R::SpawnSelf} && !first.Active());
-    Check(first.DeliverSelf(R::SpawnSelf, host) && first.Active());
+    Check(host.trace == std::vector<uint32_t>{R::kSpawnSelfMessage} && !first.Active());
+    Check(first.DeliverSelf(R::kSpawnSelfMessage, host) && first.Active());
     second.Tick(0, 12, queue, host);
-    Check(host.trace.back() == R::PrepareSelf);
-    Check(second.DeliverSelf(R::PrepareSelf, host) && second.Prepared());
+    Check(host.trace.back() == R::kPrepareSelfMessage);
+    Check(second.DeliverSelf(R::kPrepareSelfMessage, host) && second.Prepared());
     Check(second.HandleAction(start, 12, queue, host));
     second.Tick(0, 13, queue, host);
     Check(second.DeliverSelf(host.trace.back(), host) && second.Active() && host.created == 2);
@@ -85,14 +85,14 @@ static void CheckActions()
     Check(!second.HandleAction({2, A::GoToPatrolPoint, {42}}, 14, queue, host));
     Check(host.trace == std::vector<uint32_t>({0x51DBDB79, 0x31BCBBDD, 42}));
 
-    s.field48 = 1;
+    s.randomDelay = 1;
     R delayed(s);
     Check(delayed.HandleAction(start, 14, queue, host));
     delayed.Tick(0.25f, 15, queue, host);
     Check(delayed.CurrentState() == R::State::DelaySpawn);
     delayed.Tick(0.01f, 16, queue, host);
     Check(delayed.CurrentState() == R::State::WaitSpawn);
-    s.field0C = 1;
+    s.checkPosition = 1;
     R gated(s);
     Check(gated.HandleAction(prepare, 17, queue, host));
     gated.Tick(0.5f, 18, queue, host);
@@ -139,9 +139,9 @@ static void CheckSpawner()
     object.parent = 17;
     object.references = {{23, 12}};
     object.logicReferenceIndex = 1;
-    auto resource = s.BuildResource(object, Spawner::VersatileLogicId);
+    auto resource = s.BuildResource(object, Spawner::kVersatileLogicId);
     auto original = InlineObject::Load(resource);
-    Check(original.logicId == Spawner::VersatileLogicId && original.object.parent == 17);
+    Check(original.logicId == Spawner::kVersatileLogicId && original.object.parent == 17);
     original.Verify(resource, decoded.BuildParameters(original.object.blockId));
 
     ArenaRuntime::Spawn request{77, 55, 31, UINT32_MAX, 33};
@@ -159,19 +159,19 @@ static void CheckSpawner()
     runtime.Activate(request, host);
     runtime.Activate(request, host);
     Check(runtime.Active() && runtime.CanRespawn(host) && host.created == 1);
-    Check(runtime.Message(0x4986C308, host) && runtime.Message(0x6AD3BAEC, host));
-    Check(runtime.Message(0x00F0810B, host));
-    Check(host.trace == std::vector<uint32_t>({100, 3, ArenaRuntime::AddedMessage, 101, 2, 4, 5,
-                                               1, ArenaRuntime::RemovedMessage}));
-    Check(runtime.Message(ArenaRuntime::ResetSpawner, host) && runtime.Child() == UINT32_MAX);
+    Check(runtime.HandleMessage(0x4986C308, host) && runtime.HandleMessage(0x6AD3BAEC, host));
+    Check(runtime.HandleMessage(0x00F0810B, host));
+    Check(host.trace == std::vector<uint32_t>({100, 3, ArenaRuntime::kAddedMessage, 101, 2, 4, 5,
+                                               1, ArenaRuntime::kRemovedMessage}));
+    Check(runtime.HandleMessage(ArenaRuntime::kResetSpawnerMessage, host) && runtime.Child() == UINT32_MAX);
     s.templateObject = 71;
     s.replaceActive = 1;
     SpawnerRuntime replacement(s);
     host.trace.clear();
     replacement.Activate(request, host);
     replacement.Activate(request, host);
-    Check(host.created == 3 && host.trace == std::vector<uint32_t>({100, ArenaRuntime::AddedMessage,
-                                                                  100, ArenaRuntime::AddedMessage}));
+    Check(host.created == 3 && host.trace == std::vector<uint32_t>({100, ArenaRuntime::kAddedMessage,
+                                                                  100, ArenaRuntime::kAddedMessage}));
 }
 
 int main()
@@ -196,7 +196,7 @@ int main()
     wave.start = {{2, GOTrigger::Action::StartTimer}};
     wave.end = {{3, static_cast<GOTrigger::Action>(0x38B7E9F5), {0x1234}}};
     arena.waves = {wave, wave};
-    arena.actions20 = {{9, GOTrigger::Action::IncrementCounter}};
+    arena.onFinish = {{9, GOTrigger::Action::IncrementCounter}};
     auto block = arena.BuildParameters();
     const auto recovered = Arena::Load(block);
     Check(recovered.waves.size() == 2 && recovered.waves[1].delay == 2.5f);
