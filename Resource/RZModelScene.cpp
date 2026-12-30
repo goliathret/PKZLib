@@ -1,5 +1,6 @@
 #include "RZModelScene.h"
 #include "../BaseUtils/BUCRC.h"
+#include "../BaseUtils/BUDecompress.h"
 #include "../Formats/ChunkLayouts.h"
 #include "../Geo/MaterialInfo.h"
 #include "detail/GltfSkeleton.h"
@@ -90,7 +91,6 @@ float Number(uint32_t bits)
     return value;
 }
 uint32_t Get16(const uint8_t* data) { return uint32_t(data[0]) << 8 | data[1]; }
-uint32_t Get32(const uint8_t* data) { return Get16(data) << 16 | Get16(data + 2); }
 
 uint32_t PackSigned(float value, uint32_t bits)
 {
@@ -174,7 +174,7 @@ Vertex ReadVertex(const uint8_t* data, const Mesh& mesh)
     const auto next = [&]
     {
         data += 4;
-        return Get32(data - 4);
+        return BUDecompress::ReadU32(data - 4, true);
     };
     for (float& value : vertex.position)
         value = Number(next());
@@ -715,7 +715,7 @@ void MakeTangents(Part& part, size_t map)
                             .first->second);
     std::vector<std::array<Vector, 2>> sums(known.size());
     std::vector<std::array<bool, 2>> isUsed(count);
-    std::vector<uint8_t> sides(part.triangles.size() / 3);
+    std::vector<Slope::Side> sides(part.triangles.size() / 3);
     for (size_t t = 0; t < sides.size(); ++t)
     {
         const Slope slope(part, t, map);
