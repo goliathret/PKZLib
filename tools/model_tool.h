@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../BaseUtils/BUDecompress.h"
 #include "../Package/PKPackage.h"
 
 inline PKPackage Open(const std::string& path)

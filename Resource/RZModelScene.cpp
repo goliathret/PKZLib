@@ -2,6 +2,7 @@
 #include "../BaseUtils/BUCRC.h"
 #include "../BaseUtils/BUDecompress.h"
 #include "../Formats/ChunkLayouts.h"
+#include "../Formats/EOT/Xbox360.h"
 #include "../Geo/MaterialInfo.h"
 #include "detail/GltfSkeleton.h"
 #include "detail/TriangleStrips.h"
@@ -20,6 +21,7 @@ using namespace pkzlib::geometry_detail;
 
 namespace
 {
+using PKZFormat::EOT::Xbox360::kMeshVersion;
 using Vector = std::array<float, 3>;
 using Part = RZModelScene::Part;
 using Vertex = RZModelScene::Vertex;
@@ -148,7 +150,7 @@ std::vector<Mesh> ReadMeshes(const CMChunk& lod)
         for (size_t i = 0; i < mesh.words[kPaletteSize]; ++i)
             mesh.palette.push_back(Word(*chunk, kMeshWords + i));
         const uint32_t format = mesh.Format();
-        if (chunk->version != PKZFormat::EOT::Xbox360::kMeshVersion || (format & kPacked) != kPacked || UVCount(format) > RZModelScene::kMaxUVs ||
+        if (chunk->version != kMeshVersion || (format & kPacked) != kPacked || UVCount(format) > RZModelScene::kMaxUVs ||
             (format & ~(kNormal | kTangent | kColor | kPacked | kSkin | kMorph | kUVs | 1)) ||
             mesh.words[kStride] != Stride(format) || mesh.palette.empty())
             throw std::runtime_error("a mesh has the format " + Hex(format) + ", which is not supported");
@@ -1510,7 +1512,7 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
     std::vector<CMChunk> records;
     for (const Mesh& mesh : meshes)
     {
-        CMChunk& chunk = records.emplace_back(CMChunk::Leaf(Geo_GeomMesh, PKZFormat::EOT::Xbox360::kMeshVersion, {}));
+        CMChunk& chunk = records.emplace_back(CMChunk::Leaf(Geo_GeomMesh, kMeshVersion, {}));
         for (const uint32_t word : mesh.words)
             chunk.Append<uint32_t>(word);
         for (const uint32_t bone : mesh.palette)
