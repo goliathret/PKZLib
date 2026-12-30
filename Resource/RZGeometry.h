@@ -11,6 +11,7 @@
 #include "../BaseUtils/BUAABB.h"
 #include "../BaseUtils/BUCRC.h"
 #include "../Formats/ChunkLayouts.h"
+#include "../Formats/SD/PC.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Package/CMChunk.h"
 #include "../Package/PKPackage.h"
@@ -523,7 +524,8 @@ private:
             return layout;
         }
         const auto pc = material.source && material.source->isLittleEndian
-                            ? CMChunkMaterialInfo::BuildPCDeclaration(descriptor.vertexFormat, material.source->version != 41)
+                            ? CMChunkMaterialInfo::BuildPCDeclaration(
+                                  descriptor.vertexFormat, material.source->version != PKZFormat::SD::PC::kMaterialLayout.chunkVersion)
                             : CMChunkMaterialInfo::VertexDeclaration{};
         const CMChunkMaterialInfo::VertexDeclaration* declaration =
             pc.elements.empty() ? material.FindDeclaration(descriptor.vertexFormat) : &pc;
