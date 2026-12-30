@@ -255,37 +255,17 @@ struct Channel
             return Value(key);
         const float length = times[next] - times[key], t = (time - times[key]) / length;
         const ANValue& a = Value(key);
-        ANValue b = Value(next), out{};
+        const ANValue& b = Value(next);
         if (kind == Kind::Cubic)
         {
+            ANValue out{};
             const float t2 = t * t, t3 = t2 * t;
             for (int i = 0; i < 4; ++i)
                 out[i] = (2 * t3 - 3 * t2 + 1) * a[i] + length * (t3 - 2 * t2 + t) * values[key * 3 + 2][i] +
                          (3 * t2 - 2 * t3) * b[i] + length * (t3 - t2) * values[next * 3][i];
             return isTurn ? Normalize(out) : out;
         }
-        float left = 1 - t, right = t;
-        if (isTurn)
-        {
-            float dot = 0;
-            for (int i = 0; i < 4; ++i)
-                dot += a[i] * b[i];
-            if (dot < 0)
-            {
-                dot = -dot;
-                for (float& x : b)
-                    x = -x;
-            }
-            if (dot < .9995f)
-            {
-                const float angle = std::acos(std::min(dot, 1.f));
-                left = std::sin(left * angle) / std::sin(angle);
-                right = std::sin(right * angle) / std::sin(angle);
-            }
-        }
-        for (int i = 0; i < 4; ++i)
-            out[i] = left * a[i] + right * b[i];
-        return isTurn ? Normalize(out) : out;
+        return Interpolate(a, b, t, isTurn);
     }
 };
 

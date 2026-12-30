@@ -10,34 +10,6 @@ using namespace pkzlib::animation_detail;
 
 namespace
 {
-ANValue Interpolate(ANValue a, ANValue b, float t, bool rotation)
-{
-    float dot = 0;
-    if (rotation)
-    {
-        a = Normalize(a);
-        b = Normalize(b);
-        for (int i = 0; i < 4; ++i)
-            dot += a[i] * b[i];
-        if (dot < 0)
-        {
-            for (float& x : b)
-                x = -x;
-            dot = -dot;
-        }
-    }
-    float left = 1 - t, right = t;
-    if (rotation && dot < .9995f)
-    {
-        const float angle = std::acos(std::clamp(dot, -1.f, 1.f));
-        left = std::sin((1 - t) * angle) / std::sin(angle);
-        right = std::sin(t * angle) / std::sin(angle);
-    }
-    ANValue value{};
-    for (int i = 0; i < 4; ++i)
-        value[i] = left * a[i] + right * b[i];
-    return rotation ? Normalize(value) : value;
-}
 ANValue SampleChannel(const std::vector<RZHAnim::Segment>& keys, float time, const ANValue& fallback,
                       bool rotation)
 {
@@ -50,7 +22,9 @@ ANValue SampleChannel(const std::vector<RZHAnim::Segment>& keys, float time, con
         return key.from;
     const float t =
         key.end > key.start ? std::clamp((time - key.start) / (key.end - key.start), 0.f, 1.f) : 1.f;
-    return Interpolate(key.from, key.to, t, rotation);
+    if (rotation)
+        return Interpolate(Normalize(key.from), Normalize(key.to), t, true);
+    return Interpolate(key.from, key.to, t, false);
 }
 enum class ChannelKind
 {
