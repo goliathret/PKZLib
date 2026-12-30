@@ -26,10 +26,9 @@ PKPackage BuildPackage(uint32_t id, const std::string& name, std::vector<Library
     {
         if (library.resources.empty())
             continue;
-        package.last().insert(PKChunkBuilders::EmptyLibrary(library.id, library.version));
         for (Resource& resource : library.resources)
         {
-            CMChunk& record = package.last().last().insert(std::move(resource.record));
+            CMChunk& record = PKChunkBuilders::Library(package, library.id).insert(std::move(resource.record));
             if (resource.buffers)
                 record.insert(std::move(*resource.buffers));
         }

@@ -100,16 +100,17 @@ static void Scripts()
     // Lengths that somebody has worked out before, and libraries of the same size that move
     PKPackage early;
     early.insert(PackageRoot(9, "Script"));
+    const size_t font = early.last().children.size();
     early.last().insert(EmptyLibrary(Gen_FontLibrary, 1));
     early.last().insert(EmptyLibrary(Gen_TextureLibrary, 2)).insert(one);
     early.last().last().children.back().children.pop_back(); // without data
     early.last().insert(EmptyLibrary(Gen_HUDLibrary, 1));
-    early.last().children[5].insert(two);
+    early.last().children[font + 1].insert(two);
     early.ComputeLengths();
     Link(early);
     at = 0;
     Check(early.last().FindChild(Gen_TextureLibrary)->FindChild(GenSub_Info)->Read<uint32_t>(at) == 2);
-    early.last().children.erase(early.last().children.begin() + 4);
+    early.last().children.erase(early.last().children.begin() + std::ptrdiff_t(font));
     Link(early);
     Check(Written(take(early, "Two")) == Written(two));
 
