@@ -6,12 +6,10 @@
 #include <vector>
 
 #include "../BaseUtils/BUAABB.h"
-#include "../BaseUtils/BUBSpline.h"
 #include "../BaseUtils/BUBezier.h"
 #include "../BaseUtils/BUBox.h"
 #include "../BaseUtils/BUCRC.h"
 #include "../BaseUtils/BUDecompress.h"
-#include "../BaseUtils/BUGL.h"
 #include "../BaseUtils/BUMath.h"
 #include "../BaseUtils/BUMatrix.h"
 #include "../BaseUtils/BURect.h"
@@ -23,7 +21,6 @@
 #include "../Geo/GeomMesh.h"
 #include "../Geo/MaterialInfo.h"
 #include "../Graphics/GRClippable.h"
-#include "../Graphics/TexturePreload.h"
 #include "../Package/CMChunk.h"
 #include "../Package/CMChunkTypes.h"
 #include "../Package/PKChunkBuilders.h"
