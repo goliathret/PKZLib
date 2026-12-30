@@ -66,6 +66,7 @@ add_library(pkzlib_animation STATIC
     Resource/detail/TriangleStrips.cpp
     Resource/RZCutscene.cpp
     Resource/Fit/FitModel.cpp
+    Resource/Fit/FitRig.cpp
     Resource/Fit/FitSource.cpp
     Resource/RZGeometrySkin.cpp)
 target_include_directories(pkzlib_animation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -160,6 +161,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_model_files_test tests/model_files_test.cpp)
     target_link_libraries(pkzlib_model_files_test PRIVATE pkzlib)
     add_test(NAME pkzlib_model_files COMMAND pkzlib_model_files_test)
+
+    add_executable(pkzlib_fit_rig_test tests/fit_rig_test.cpp)
+    target_link_libraries(pkzlib_fit_rig_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_fit_rig COMMAND pkzlib_fit_rig_test)
 
     add_executable(pkzlib_texture_io_test tests/texture_io_test.cpp)
     target_link_libraries(pkzlib_texture_io_test PRIVATE pkzlib)
