@@ -71,45 +71,30 @@ public:
 
     void ReadFromMemory(const std::vector<uint8_t>& bytes)
     {
-        sourcePath.clear();
-        wasCompressed = BUDecompress::IsCompressed(bytes.data(), bytes.size());
-        if (wasCompressed)
-        {
-            const auto raw = Unpack(bytes);
-            ParseChunks(raw.data(), raw.size());
-        }
-        else
-        {
-            ParseChunks(bytes.data(), bytes.size());
-        }
+        std::vector<uint8_t> unpacked;
+        const std::vector<uint8_t>& raw = Unpack(bytes, unpacked);
+        ParseChunks(raw.data(), raw.size());
     }
 
     void ReadFromMemoryAutoEndian(const std::vector<uint8_t>& bytes)
     {
-        sourcePath.clear();
-        std::vector<uint8_t> decompressed;
-        const std::vector<uint8_t>* raw = &bytes;
-        wasCompressed = BUDecompress::IsCompressed(bytes.data(), bytes.size());
-        if (wasCompressed)
+        std::vector<uint8_t> unpacked;
+        const std::vector<uint8_t>& raw = Unpack(bytes, unpacked);
+        if (raw.size() >= kChunkHeaderSize)
         {
-            decompressed = Unpack(bytes);
-            raw = &decompressed;
-        }
-        if (raw->size() >= 12)
-        {
-            const uint32_t big = BUDecompress::ReadU32(raw->data(), true) & CMChunk::kIdMask;
-            const uint32_t little = BUDecompress::ReadU32(raw->data(), false) & CMChunk::kIdMask;
+            const uint32_t big = BUDecompress::ReadU32(raw.data(), true) & CMChunk::kIdMask;
+            const uint32_t little = BUDecompress::ReadU32(raw.data(), false) & CMChunk::kIdMask;
             if (big == Root || little == Root)
             {
                 isLittleEndian = little == Root;
-                ParseChunks(raw->data(), raw->size());
+                ParseChunks(raw.data(), raw.size());
                 return;
             }
         }
         isLittleEndian = false;
         try
         {
-            ParseChunks(raw->data(), raw->size());
+            ParseChunks(raw.data(), raw.size());
             if (!rootChunks.empty() && rootChunks.front().GetMaskedID() != 0)
                 return;
         }
@@ -117,16 +102,21 @@ public:
         {
         }
         isLittleEndian = true;
-        ParseChunks(raw->data(), raw->size());
+        ParseChunks(raw.data(), raw.size());
     }
 
 private:
-    std::vector<uint8_t> Unpack(const std::vector<uint8_t>& bytes)
+    const std::vector<uint8_t>& Unpack(const std::vector<uint8_t>& bytes, std::vector<uint8_t>& unpacked)
     {
+        sourcePath.clear();
+        wasCompressed = BUDecompress::IsCompressed(bytes.data(), bytes.size());
+        if (!wasCompressed)
+            return bytes;
         BUDecompress decoder;
         decoder.ParseHeader(bytes.data(), bytes.size());
         compressHeader = decoder.mCompHeader;
-        return decoder.DecodeSectors(bytes.data(), bytes.size());
+        unpacked = decoder.DecodeSectors(bytes.data(), bytes.size());
+        return unpacked;
     }
 
 public:
