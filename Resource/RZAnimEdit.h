@@ -64,5 +64,4 @@ private:
     void ReadEvents(const CMChunk& chunk);
     void ReadExtras(const CMChunk& buffer);
     void DropReferences(const std::vector<Event>& gone);
-    uint32_t PostLoadCRC(const CMChunk& post) const;
 };

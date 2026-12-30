@@ -990,20 +990,6 @@ void RZAnimEdit::SetSamples(uint32_t boneCRC, const std::vector<CMTransforms>& f
     SetTrack(clip, std::move(track));
 }
 
-uint32_t RZAnimEdit::PostLoadCRC(const CMChunk& post) const
-{
-    uint32_t sum = 0;
-    const std::function<void(const CMChunk&)> add = [&](const CMChunk& chunk)
-    {
-        if (chunk.children.empty() && chunk.GetMaskedID() != GenSub_ResourceHeader)
-            sum += BUCRC().GenerateRaw(chunk.data.data(), chunk.data.size());
-        for (const CMChunk& child : chunk.children)
-            add(child);
-    };
-    add(post);
-    return sum >> 24 | (sum >> 8 & 0xFF00) | (sum << 8 & 0xFF0000) | sum << 24;
-}
-
 CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
 {
     if (clip.tracks.empty() || clip.tracks.size() > 255 || clip.morphTracks.size() > 255)
@@ -1068,9 +1054,11 @@ CMChunk RZAnimEdit::BuildPostLoad(uint64_t dataOffset) const
         blend.data = blendInfo;
         post.AddChild(std::move(blend));
     }
+    uint32_t sum = PKChunkBuilders::SumPostLoadDataCRCs(post);
+    CMChunk::ByteSwap(&sum, sizeof(sum));
     post.children.insert(post.children.begin(),
                          CMChunkResourceHeader::Build(crc, kCMResourceType_HAnim, languageMask, 0, dataOffset,
-                                                      PostLoadCRC(post), clip.name, isLittleEndian));
+                                                      sum, clip.name, isLittleEndian));
     post.ComputeLength();
     return post;
 }
