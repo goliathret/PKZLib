@@ -436,6 +436,22 @@ std::vector<const RZHAnim::Track*> SortedTracks(const RZHAnim& clip)
     return tracks;
 }
 
+RZHAnim::Track* FindTrack(RZHAnim& clip, uint32_t boneCRC)
+{
+    for (RZHAnim::Track& track : clip.tracks)
+        if (track.boneCRC == boneCRC)
+            return &track;
+    return nullptr;
+}
+
+void SetTrack(RZHAnim& clip, RZHAnim::Track track)
+{
+    if (RZHAnim::Track* same = FindTrack(clip, track.boneCRC))
+        *same = std::move(track);
+    else
+        clip.tracks.push_back(std::move(track));
+}
+
 bool ContainsCRC(const std::vector<uint8_t>& parameters, uint32_t crc, bool little)
 {
     for (size_t at = 12; at + 4 <= parameters.size(); at += 4)
@@ -700,12 +716,7 @@ void RZAnimEdit::MergeBones(const RZAnimEdit& part, const BoneFilter& take, bool
             if (!repeat || length <= 0)
                 break;
         }
-        const auto same = std::find_if(clip.tracks.begin(), clip.tracks.end(),
-                                       [&](const RZHAnim::Track& own) { return own.boneCRC == track.boneCRC; });
-        if (same != clip.tracks.end())
-            *same = std::move(merged);
-        else
-            clip.tracks.push_back(std::move(merged));
+        SetTrack(clip, std::move(merged));
     }
     if (withEvents)
     {
@@ -740,10 +751,9 @@ void RZAnimEdit::RotateBone(const RZHierarchy& skeleton, uint32_t boneCRC, const
                                    [&](const RZHierarchy::Bone& other) { return other.crc == boneCRC; });
     if (bone == skeleton.bones.end())
         throw std::runtime_error("The skeleton does not have this bone.");
-    auto track = std::find_if(clip.tracks.begin(), clip.tracks.end(),
-                              [&](const RZHAnim::Track& own) { return own.boneCRC == boneCRC; });
-    if (track == clip.tracks.end())
-        track = clip.tracks.insert(track, RZHAnim::Track{boneCRC, {}, {}, {}});
+    RZHAnim::Track* track = FindTrack(clip, boneCRC);
+    if (!track)
+        track = &clip.tracks.emplace_back(RZHAnim::Track{boneCRC, {}, {}, {}});
     const float duration = clip.info.duration;
     const CMTransforms rest = clip.IsAdditive() ? CMTransforms() : bone->bind;
     if (track->rotation.empty())
@@ -779,9 +789,8 @@ void RZAnimEdit::RotateBone(uint32_t boneCRC, const ANValue& axis, float fromDeg
 {
     if (!(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] > 0))
         throw std::runtime_error("The axis to turn around has no direction.");
-    const auto track = std::find_if(clip.tracks.begin(), clip.tracks.end(),
-                                    [&](const RZHAnim::Track& own) { return own.boneCRC == boneCRC; });
-    if (track == clip.tracks.end() || track->rotation.empty() || track->translation.empty())
+    RZHAnim::Track* const track = FindTrack(clip, boneCRC);
+    if (!track || track->rotation.empty() || track->translation.empty())
         throw std::runtime_error("The animation does not move the bone to turn.");
     const float duration = clip.info.duration, interval = clip.info.interval;
     if (fromDegrees != toDegrees)
@@ -982,12 +991,7 @@ void RZAnimEdit::SetSamples(uint32_t boneCRC, const std::vector<CMTransforms>& f
         fill(track.rotation, &CMTransforms::rotation, kRotationTolerance, true);
     if (scale)
         fill(track.scale, &CMTransforms::scale, kScaleTolerance, false);
-    const auto same = std::find_if(clip.tracks.begin(), clip.tracks.end(),
-                                   [&](const RZHAnim::Track& own) { return own.boneCRC == boneCRC; });
-    if (same != clip.tracks.end())
-        *same = std::move(track);
-    else
-        clip.tracks.push_back(std::move(track));
+    SetTrack(clip, std::move(track));
 }
 
 uint32_t RZAnimEdit::PostLoadCRC(const CMChunk& post) const
