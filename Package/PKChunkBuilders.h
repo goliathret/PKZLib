@@ -354,11 +354,9 @@ namespace PKChunkBuilders
         {
             CMChunk* info = library.FindChild(GenSub_Info);
             const auto count = static_cast<uint32_t>(library.FindChildren(GenSub_Resource).size());
-            size_t at = 0;
             if (count && info && info->data.size() >= 4 &&
-                (library.length != library.PayloadSize() || !info->Read<uint32_t>(at)))
-                for (size_t i = 0; i < 4; ++i)
-                    info->data[i] = static_cast<uint8_t>(count >> 8 * (info->isLittleEndian ? i : 3 - i));
+                (library.length != library.PayloadSize() || !info->ReadAt<uint32_t>(0)))
+                info->Set<uint32_t>(0, count);
             offset = SetOffsets(library, offset);
         }
         for (size_t i = 0; i < data.size(); ++i)
@@ -479,14 +477,16 @@ namespace PKChunkBuilders
         {
             const size_t size = chunk.data.size();
             if (!chunk.hasChildren)
-                chunk.SetData([&] { chunk.data.resize((size + 3) / 4 * 4); return chunk.data; }());
+            {
+                chunk.data.resize((size + 3) / 4 * 4);
+                chunk.length = chunk.data.size();
+            }
             if (CMChunk* const info = place->GetMaskedID() == BinaryData_Data
                                           ? const_cast<CMChunk*>(record->FindDescendant(BinaryData_Info)) : nullptr;
                 info && info->data.size() >= 4)
             {
                 CMChunk count = *info;
-                for (size_t i = 0; i < 4; ++i)
-                    count.data[i] = static_cast<uint8_t>(size >> 8 * (count.isLittleEndian ? i : 3 - i));
+                count.Set<uint32_t>(0, static_cast<uint32_t>(size));
                 changes.emplace_back(info, std::move(count));
             }
         }

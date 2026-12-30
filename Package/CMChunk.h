@@ -475,6 +475,18 @@ public:
         return value;
     }
 
+    template<typename T>
+    T ReadAt(size_t offset) const { return Read<T>(offset); }
+
+    template<typename T>
+    void Set(size_t offset, T value)
+    {
+        ReadAt<T>(offset);
+        if (!isLittleEndian)
+            ByteSwap(&value, sizeof(T));
+        std::memcpy(data.data() + offset, &value, sizeof(T));
+    }
+
     void ReadBytes(size_t& offset, void* dst, size_t count) const
     {
         if (offset + count > data.size())

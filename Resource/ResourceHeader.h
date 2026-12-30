@@ -68,17 +68,16 @@ public:
 
     static void SetPostLoadDataCRC(CMChunk& header, uint32_t crc)
     {
-        const size_t at = CMChunkResourceHeader(header).bWideOffset ? 24 : 20;
-        for (int i = 0; i < 4; ++i)
-            header.data[at + size_t(i)] = static_cast<uint8_t>(crc >> (header.isLittleEndian ? 8 * i : 24 - 8 * i));
+        header.Set<uint32_t>(CMChunkResourceHeader(header).bWideOffset ? 24 : 20, crc);
     }
 
     static void SetDataOffset(CMChunk& header, uint64_t offset)
     {
         const CMChunkResourceHeader old(header);
-        const size_t size = old.bWideOffset ? 8 : 4, at = old.bWideOffset || old.version <= 3 ? 16 : 12;
-        for (size_t i = 0; i < size; ++i)
-            header.data[at + i] = static_cast<uint8_t>(offset >> 8 * (header.isLittleEndian ? i : size - 1 - i));
+        if (old.bWideOffset)
+            header.Set<uint64_t>(16, offset);
+        else
+            header.Set<uint32_t>(old.version <= 3 ? 16 : 12, static_cast<uint32_t>(offset));
     }
 
     CMResourceType GetResourceType() const { return static_cast<CMResourceType>(uiResourceType); }
@@ -88,7 +87,6 @@ public:
     uint32_t GetQualityLevel() const { return uiQualityLevel; }
     uint32_t GetPostLoadDataCRC() const { return uiPostLoadDataCRC; }
     uint32_t GetCRC() const { return uiCRC; }
-    uint32_t GetDataOffset32() const { return static_cast<uint32_t>(uiDataOffset); }
     uint64_t GetDataOffset() const { return uiDataOffset; }
 
     std::string GetName() const
