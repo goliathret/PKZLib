@@ -24,9 +24,9 @@ public:
     std::string name;
     uint32_t nameCRC = 0;
     uint32_t languageMask = 0x1F;
-    uint32_t version = 3;
-    uint32_t infoVersion = 6;
-    uint32_t dataVersion = 5;
+    uint16_t version = 3;
+    uint16_t infoVersion = 6;
+    uint16_t dataVersion = 5;
     uint32_t glyphCount = 0;
     uint32_t info1 = 0;
     float info2 = 0, info3 = 0, info4 = 0;
@@ -124,10 +124,10 @@ public:
         res.AddChild(CMChunkResourceHeader::Build(nameCRC, kCMResourceType_Font, languageMask, 0, 0, 0xFFFFFFFFu, name,
                                                   littleEndian));
 
-        CMChunk header = CMChunk::Container(Font_Header, static_cast<uint16_t>(version));
+        CMChunk header = CMChunk::Container(Font_Header, version);
         header.isLittleEndian = littleEndian;
 
-        CMChunk info = CMChunk::Leaf(Font_Info, static_cast<uint16_t>(infoVersion), {});
+        CMChunk info = CMChunk::Leaf(Font_Info, infoVersion, {});
         info.isLittleEndian = littleEndian;
         info.Append<uint32_t>(static_cast<uint32_t>(glyphs.size()));
         info.Append<uint32_t>(info1);
@@ -140,7 +140,7 @@ public:
         info.Append<uint32_t>(textureCRC);
         header.AddChild(std::move(info));
 
-        CMChunk data = CMChunk::Leaf(Font_Data, static_cast<uint16_t>(dataVersion), {});
+        CMChunk data = CMChunk::Leaf(Font_Data, dataVersion, {});
         data.isLittleEndian = littleEndian;
         for (const Glyph& g : glyphs)
         {
