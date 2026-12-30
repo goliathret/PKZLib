@@ -15,10 +15,8 @@ namespace
 using Segment = RZHAnim::Segment;
 
 constexpr size_t kMaxSegmentSteps = 255;
-constexpr uint32_t kNoOffset = 0;
 constexpr int kMorphZero = 100, kMorphMax = 200;
 constexpr float kMorphUnit = .01f;
-
 constexpr uint16_t kScaleBits = 0x1F0, kRotationBits = 0xE00;
 
 ANValue Rotate(const ANValue& q, const ANValue& v)
@@ -74,8 +72,6 @@ ANValue Blend(const Segment& key, float time, bool rotation)
         value[i] = left * a[i] + right * b[i];
     return rotation ? Normalize(value) : value;
 }
-
-ANValue Mix(const Segment& key, float time) { return Blend(key, time, false); }
 
 std::vector<Segment> Slice(const std::vector<Segment>& keys, float start, float end, bool rotation)
 {
@@ -844,7 +840,7 @@ void RZAnimEdit::Cut(float start, float end)
             continue;
         const Segment whole{sphere.start, sphere.end, sphere.from, sphere.to, true};
         const float from = std::max(sphere.start, start), to = isLast ? end : std::min(sphere.end, end);
-        kept.push_back({from - start, to - start, Mix(whole, from), Mix(whole, to)});
+        kept.push_back({from - start, to - start, Blend(whole, from, false), Blend(whole, to, false)});
     }
     bounds = std::move(kept);
     std::vector<Event> inside, gone;
@@ -1179,7 +1175,7 @@ PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_
         info.Append<uint32_t>(static_cast<uint32_t>(clips.size()));
         return chunk;
     };
-    std::vector<uint64_t> offsets(clips.size(), kNoOffset);
+    std::vector<uint64_t> offsets(clips.size());
     PKPackage package;
     for (int round = 0; round < 2; ++round)
     {
