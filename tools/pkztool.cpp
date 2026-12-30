@@ -454,6 +454,14 @@ namespace
         return 0;
     }
 
+    template<class T>
+    GOEncounter::InlineObject VerifyObject(const CMChunk& resource, const T& logic)
+    {
+        auto obj = GOEncounter::InlineObject::Load(resource);
+        obj.Verify(resource, logic.BuildParameters(obj.object.blockId));
+        return obj;
+    }
+
     int Encounters(const std::string& path)
     {
         if (gLittleEndian)
@@ -474,9 +482,8 @@ namespace
                 }
                 if (resource.GetMaskedID() != GenSub_Resource)
                     return;
-                const auto* header = resource.FindChild(GenSub_ResourceHeader);
                 const auto* go = resource.FindChild(GO_Header);
-                if (!header || !go)
+                if (!go || !resource.FindChild(GenSub_ResourceHeader))
                     return;
                 for (const auto* logic : go->FindChildren(GO_Logic))
                 {
@@ -488,11 +495,9 @@ namespace
                     if (tag == GOEncounter::PatrolPoint::kClassId)
                     {
                         auto point = GOEncounter::PatrolPoint::Load(*block);
-                        auto obj = GOEncounter::InlineObject::Load(resource);
-                        obj.Verify(resource, point.BuildParameters(obj.object.blockId));
+                        const auto obj = VerifyObject(resource, point);
                         std::printf("PatrolPoint %s mask=%08X actions=%zu\n",
-                                    CMChunkResourceHeader(*header).GetName().c_str(), point.ActionMask(),
-                                    point.onMessage7A3B4EA9.size());
+                                    obj.object.name.c_str(), point.ActionMask(), point.onMessage7A3B4EA9.size());
                         for (const auto& link : point.links)
                             std::printf("  next=%08X weight=%u\n", link.point, link.weight);
                         ++patrols;
@@ -500,10 +505,8 @@ namespace
                     else if (tag == GOEncounter::Arena::kClassId)
                     {
                         auto arena = GOEncounter::Arena::Load(*block);
-                        auto obj = GOEncounter::InlineObject::Load(resource);
-                        obj.Verify(resource, arena.BuildParameters(obj.object.blockId));
-                        std::printf("ArenaController %s waves=%zu\n", CMChunkResourceHeader(*header).GetName().c_str(),
-                                    arena.waves.size());
+                        const auto obj = VerifyObject(resource, arena);
+                        std::printf("ArenaController %s waves=%zu\n", obj.object.name.c_str(), arena.waves.size());
                         for (const auto& wave : arena.waves)
                         {
                             std::printf("  delay=%g count=%d nextDelay=%g start=%zu end=%zu spawners=",
@@ -517,8 +520,7 @@ namespace
                     else if (tag == GOEncounter::Spawner::kClassId)
                     {
                         auto spawner = GOEncounter::Spawner::Load(*block);
-                        auto obj = GOEncounter::InlineObject::Load(resource);
-                        obj.Verify(resource, spawner.BuildParameters(obj.object.blockId));
+                        const auto obj = VerifyObject(resource, spawner);
                         std::printf("Spawner %s id=%08X logic=%08X enemyClass=%u spawn=%zu removed=%zu\n",
                                     obj.object.name.c_str(), obj.object.id, obj.logicId, spawner.enemyClass,
                                     spawner.onSpawn.size(), spawner.onRemoved.size());
