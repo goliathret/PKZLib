@@ -91,6 +91,8 @@ public:
     }
 
     std::vector<float> Floats(uint32_t index, uint32_t componentCount) const;
+    std::vector<uint8_t> Bytes(uint32_t view) const;
+    std::vector<uint8_t> ReadUri(const std::string& uri) const;
 
 protected:
     std::string path;
@@ -98,6 +100,7 @@ protected:
 private:
     std::vector<float> ReadValues(uint32_t view, size_t offset, uint32_t componentType, size_t count, uint32_t componentCount,
                                   bool isNormalized) const;
+    const std::vector<uint8_t>& Buffer(const BUJson& view) const;
     void CheckExtensions() const;
     void ReadBuffers(std::vector<uint8_t> embedded);
     std::vector<uint8_t> FromBase64(const std::string& text) const;
