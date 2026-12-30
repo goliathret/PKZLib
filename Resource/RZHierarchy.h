@@ -24,6 +24,7 @@ public:
 
     static RZHierarchy Load(const CMChunk& resource, bool littleEndian);
     static RZHierarchy Load(const PKPackage& package, const CMChunkResourceHeader& header);
+    std::vector<CMTransforms> BindPose() const;
     std::vector<BUMatrix> WorldPose(const std::vector<CMTransforms>& local) const;
 
     CMChunk Build() const;

@@ -1035,7 +1035,7 @@ private:
 
     void CompareBones()
     {
-        const std::vector<BUMatrix> game = skeleton.WorldPose(BindPose(skeleton));
+        const std::vector<BUMatrix> game = skeleton.WorldPose(skeleton.BindPose());
         std::set<uint16_t> away;
         float most = .01f;
         std::string worst;

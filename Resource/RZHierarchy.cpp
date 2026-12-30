@@ -85,10 +85,7 @@ RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
         for (int i = 0; i < 3; ++i)
             bone.bind.scale[i] = t.F32();
     }
-    std::vector<CMTransforms> bind;
-    for (auto& bone : result.bones)
-        bind.push_back(bone.bind);
-    result.WorldPose(bind);
+    result.WorldPose(result.BindPose());
     return result;
 }
 RZHierarchy RZHierarchy::Load(const PKPackage& package, const CMChunkResourceHeader& header)
@@ -107,10 +104,7 @@ CMChunk RZHierarchy::Build() const
 {
     if (bones.empty() || bones.size() > kMaxBones || name.empty() || name.size() >= CMChunkResourceHeader::kNameSize)
         throw std::runtime_error("A skeleton needs a name of up to 63 letters, and 1 to 512 bones.");
-    std::vector<CMTransforms> bind;
-    for (const Bone& bone : bones)
-        bind.push_back(bone.bind);
-    WorldPose(bind);
+    WorldPose(BindPose());
     std::vector<BUMatrix> inverse(bones.size());
     for (size_t i = 0; i < bones.size(); ++i)
     {
@@ -162,6 +156,14 @@ CMChunk RZHierarchy::Build() const
     hierarchy.insert(std::move(poses));
     hierarchy.insert(std::move(names));
     return resource;
+}
+
+std::vector<CMTransforms> RZHierarchy::BindPose() const
+{
+    std::vector<CMTransforms> pose;
+    for (const Bone& bone : bones)
+        pose.push_back(bone.bind);
+    return pose;
 }
 
 std::vector<BUMatrix> RZHierarchy::WorldPose(const std::vector<CMTransforms>& local) const

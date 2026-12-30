@@ -50,10 +50,7 @@ std::string BoneName(const RZHierarchy::Bone& bone)
 }
 std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton)
 {
-    std::vector<CMTransforms> pose;
-    for (const RZHierarchy::Bone& bone : skeleton.bones)
-        pose.push_back(bone.bind);
-    return pose;
+    return skeleton.BindPose();
 }
 
 std::optional<BUMatrix> TryInvert(const BUMatrix& m)
@@ -135,7 +132,7 @@ SkeletonNodes WriteSkeleton(Writer& out, const RZHierarchy& skeleton)
         roots.Add(rootBones.at(0));
 
     std::vector<float> inverse;
-    for (const BUMatrix& world : skeleton.WorldPose(BindPose(skeleton)))
+    for (const BUMatrix& world : skeleton.WorldPose(skeleton.BindPose()))
     {
         const BUMatrix m = Mirror(Invert(world));
         for (int c = 0; c < 4; ++c)
