@@ -298,6 +298,4 @@ private:
         }
         return nullptr;
     }
-
-    static std::vector<uint8_t> HalveRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height);
 };

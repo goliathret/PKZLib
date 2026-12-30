@@ -66,9 +66,9 @@ void RZTexture::ReplacePC(const BUDds::Image& source)
     auto bytes = gpuData;
     for (size_t face = 0; face < target.Faces(); ++face)
     {
-        std::vector<uint8_t> rgba;
+        BUImage::Image image{target.width, target.height, {}};
         if (source.Mips() != target.Mips())
-            rgba = BUDds::DecodeRGBA8(source, face * source.Mips());
+            image.rgba = BUDds::DecodeRGBA8(source, face * source.Mips());
         for (size_t mip = 0; mip < target.Mips(); ++mip)
         {
             const auto& destination = target.levels[face * target.Mips() + mip];
@@ -91,9 +91,9 @@ void RZTexture::ReplacePC(const BUDds::Image& source)
             }
             else
             {
-                encoded = BUDds::EncodeRGBA8(target, rgba.data(), destination.width, destination.height);
+                encoded = BUDds::EncodeRGBA8(target, image.rgba.data(), image.width, image.height);
                 if (mip + 1 < target.Mips())
-                    rgba = HalveRGBA8(rgba.data(), destination.width, destination.height);
+                    image = BUImage::Halve(image, BUImage::Alpha::Data);
             }
             if (encoded.size() != destination.data.size())
                 throw std::runtime_error("RZTexture: replacement DDS mip byte count differs");

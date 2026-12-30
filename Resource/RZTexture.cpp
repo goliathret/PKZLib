@@ -293,28 +293,6 @@ void RZTexture::Store(PKPackage& package) const
         updateChecksum(*highMipContainer->FindChild(GenSub_ResourceHeader));
 }
 
-std::vector<uint8_t> RZTexture::HalveRGBA8(const uint8_t* rgba, uint32_t width, uint32_t height)
-{
-    const uint32_t w = std::max(1u, width / 2), h = std::max(1u, height / 2);
-    std::vector<uint8_t> out(size_t(w) * h * 4);
-    for (uint32_t y = 0; y < h; ++y)
-    {
-        const uint32_t y0 = std::min(y * 2, height - 1), y1 = std::min(y * 2 + 1, height - 1);
-        for (uint32_t x = 0; x < w; ++x)
-        {
-            const uint32_t x0 = std::min(x * 2, width - 1), x1 = std::min(x * 2 + 1, width - 1);
-            for (int c = 0; c < 4; ++c)
-            {
-                const uint32_t sum =
-                    rgba[(size_t(y0) * width + x0) * 4 + c] + rgba[(size_t(y0) * width + x1) * 4 + c] +
-                    rgba[(size_t(y1) * width + x0) * 4 + c] + rgba[(size_t(y1) * width + x1) * 4 + c];
-                out[(size_t(y) * w + x) * 4 + c] = static_cast<uint8_t>((sum + 2) / 4);
-            }
-        }
-    }
-    return out;
-}
-
 std::vector<uint8_t> RZTexture::ReorderSlices(const std::vector<uint8_t>& source, uint32_t width,
                                               uint32_t height, uint32_t depth, SliceLayout output)
 {

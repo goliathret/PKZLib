@@ -395,17 +395,13 @@ void RZTexture::ReencodeXbox(const uint8_t* rgba, uint32_t width, uint32_t heigh
     for (uint32_t face = 0; face < faces; ++face)
     {
         auto first = slices.begin() + faceSize * face;
-        std::vector<uint8_t> image(first, first + faceSize);
-        uint32_t w = desc.width, h = desc.height;
+        BUImage::Image image{desc.width, desc.height, {first, first + faceSize}};
         for (uint32_t mip = 0; mip < mips; ++mip)
         {
-            levels.push_back({w, h, XenosTexture::EncodeRGBA8(image.data(), w, h, f)});
+            levels.push_back({image.width, image.height,
+                              XenosTexture::EncodeRGBA8(image.rgba.data(), image.width, image.height, f)});
             if (mip + 1 < mips)
-            {
-                image = HalveRGBA8(image.data(), w, h);
-                w = std::max(1u, w / 2);
-                h = std::max(1u, h / 2);
-            }
+                image = BUImage::Halve(image, BUImage::Alpha::Data);
         }
     }
     ReplaceLevels(levels);
