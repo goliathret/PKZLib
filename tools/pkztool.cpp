@@ -255,7 +255,7 @@ namespace
         if (argc < 4)
             throw std::runtime_error("make-strings needs <out.pkz> <packageId> <packageName> <strings.txt>");
         const std::string out = argv[0];
-        const uint32_t packageId = static_cast<uint32_t>(std::strtoul(argv[1], nullptr, 0));
+        const uint32_t packageId = pkztool::ParseUint(argv[1]);
         const std::string packageName = argv[2];
         const std::string listPath = argv[3];
         bool compress = false;
@@ -265,7 +265,7 @@ namespace
             if (!std::strcmp(argv[i], "--compress"))
                 compress = true;
             else if (!std::strcmp(argv[i], "--lang") && i + 1 < argc)
-                languageMask = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+                languageMask = pkztool::ParseUint(argv[++i]);
         }
         if (packageId == 0 || packageId >= 4096)
             throw std::runtime_error("package id must be 1..4095 (the manager's table is 4096 entries)");
@@ -597,7 +597,7 @@ int main(int argc, char** argv)
         if (cmd == "roundtrip" && rest >= 1) return RoundTrip(argv[i]);
         if (cmd == "strings" && rest >= 1) return Strings(argv[i], rest >= 2 ? argv[i + 1] : "");
         if (cmd == "export-strings" && rest >= 2)
-            return ExportStrings(argv[i], argv[i + 1], rest >= 3 ? static_cast<uint32_t>(std::strtoul(argv[i + 2], nullptr, 0)) : 1u);
+            return ExportStrings(argv[i], argv[i + 1], rest >= 3 ? pkztool::ParseUint(argv[i + 2]) : 1u);
         if (cmd == "make-strings") return MakeStrings(rest, argv + i);
         if (cmd == "list" && rest == 1) return List(argv[i], "");
         if (cmd == "list" && rest >= 2) return List(argv[i + 1], argv[i]);

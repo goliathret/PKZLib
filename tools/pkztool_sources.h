@@ -147,6 +147,7 @@ namespace pkztool
 
         bool Read(const std::string& word)
         {
+            std::string value;
             if (word == "dxt1")
                 fourCC = BUDds::kDXT1;
             else if (word == "dxt5")
@@ -155,12 +156,12 @@ namespace pkztool
                 color = RZTexture::DdsColor::Linear;
             else if (word == "normal")
                 color = RZTexture::DdsColor::NormalMap;
-            else if (word.rfind("mips=", 0) == 0)
-                levels = uint32_t(std::strtoul(word.c_str() + 5, nullptr, 0));
-            else if (word.rfind("bump=", 0) == 0)
-                scale = std::strtof(word.c_str() + 5, nullptr);
-            else if (word.rfind("size=", 0) == 0)
-                return std::sscanf(word.c_str() + 5, "%ux%u", &width, &height) == 2 && width && height;
+            else if (ReadOption(word, "mips=", value))
+                levels = ParseUint(value);
+            else if (ReadOption(word, "bump=", value))
+                scale = std::strtof(value.c_str(), nullptr);
+            else if (ReadOption(word, "size=", value))
+                return std::sscanf(value.c_str(), "%ux%u", &width, &height) == 2 && width && height;
             else
                 return false;
             return true;
