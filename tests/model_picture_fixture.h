@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Formats/TASM/Xbox360.h"
+#include "../Package/PKChunkBuilders.h"
 #include "../Resource/RZGeometry.h"
 #include "../Resource/RZTexture.h"
 #include <algorithm>
@@ -119,7 +120,7 @@ namespace ModelPictureFixture
                     return CMChunkResourceHeader::Build(BUCRC().Generate(shape.name), kCMResourceType_Geometry, 31, 0,
                                                         offsets[2 + i], crc, shape.name);
                 };
-                const auto header = build(RZGeometry::BlockChecksum(PostLoad(shape, build(0))));
+                const auto header = build(PKChunkBuilders::SumPostLoadDataCRCs(PostLoad(shape, build(0))));
                 auto info = CMChunk::Leaf(Geo_GeomInfo, 8, std::vector<uint8_t>(68));
                 PutFloat(info, 12, 65.f);
                 auto list = CMChunk::Leaf(Geo_TextureCRC, 1, std::vector<uint8_t>(8));

@@ -102,7 +102,7 @@ namespace
             reloaded.ReadFromMemory(after);
             const auto edited = Find(reloaded, "Backdrop");
             const auto* post = reloaded.FindRootAtOffset(edited.GetDataOffset());
-            Check(post && RZGeometry::BlockChecksum(*post) == edited.GetPostLoadDataCRC() &&
+            Check(post && PKChunkBuilders::SumPostLoadDataCRCs(*post) == edited.GetPostLoadDataCRC() &&
                       CMChunkResourceHeader(*post->FindChild(GenSub_ResourceHeader)).GetPostLoadDataCRC() ==
                           edited.GetPostLoadDataCRC(),
                   "The model's checksum is stale");
@@ -136,8 +136,8 @@ namespace
                 PKPackage original;
                 original.ReadFromMemory(before);
                 Check(reloaded.FindRootAtOffset(header.GetDataOffset())->SerializedSize() &&
-                          RZGeometry::BlockChecksum(*reloaded.FindRootAtOffset(header.GetDataOffset())) ==
-                              RZGeometry::BlockChecksum(*original.FindRootAtOffset(header.GetDataOffset())),
+                          PKChunkBuilders::SumPostLoadDataCRCs(*reloaded.FindRootAtOffset(header.GetDataOffset())) ==
+                              PKChunkBuilders::SumPostLoadDataCRCs(*original.FindRootAtOffset(header.GetDataOffset())),
                       "Another resource changed");
             }
             RZModelPicture::Apply(reloaded, edited, Find(reloaded, "Spare"), Quarters(400, 200), options);

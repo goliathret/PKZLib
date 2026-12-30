@@ -9,6 +9,7 @@
 
 #include "../Formats/TASM/Xbox360.h"
 #include "../Geo/MaterialInfo.h"
+#include "../Package/PKChunkBuilders.h"
 #include "RZGeometry.h"
 #include "RZTexture.h"
 
@@ -136,7 +137,7 @@ namespace
                     indices = list;
             }
             Require(detailLevels == 1 && vertices && indices, "the model needs exactly one level of detail");
-            Require(RZGeometry::BlockChecksum(postLoad) ==
+            Require(PKChunkBuilders::SumPostLoadDataCRCs(postLoad) ==
                      CMChunkResourceHeader(*resource.FindChild(GenSub_ResourceHeader)).GetPostLoadDataCRC(),
                  "the model's checksum is not one this library can update");
         }
@@ -172,7 +173,7 @@ namespace
 
         void Finish()
         {
-            const uint32_t checksum = RZGeometry::BlockChecksum(postLoad);
+            const uint32_t checksum = PKChunkBuilders::SumPostLoadDataCRCs(postLoad);
             for (CMChunk* chunk : {&resource, &postLoad})
                 CMChunkResourceHeader::SetPostLoadDataCRC(*chunk->FindChild(GenSub_ResourceHeader), checksum);
             Require(resource.SerializedSize() == liveResource.SerializedSize() &&

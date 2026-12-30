@@ -126,18 +126,6 @@ public:
         return materials;
     }
 
-    static uint32_t BlockChecksum(const CMChunk& postLoad)
-    {
-        if (postLoad.GetMaskedID() == GenSub_ResourceHeader)
-            return 0;
-        if (!postLoad.GetHasChildren())
-            return BUCRC().GenerateRaw(postLoad.data.data(), postLoad.data.size());
-        uint32_t sum = 0;
-        for (const CMChunk& child : postLoad.children)
-            sum += BlockChecksum(child);
-        return sum;
-    }
-
     struct IndexRange
     {
         uint32_t lodIndex = 0;
