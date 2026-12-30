@@ -7,8 +7,8 @@
 
 #include "../BaseUtils/BUCRC.h"
 #include "../Package/CMChunk.h"
-#include "../Package/PKPackage.h"
 #include "ResourceHeader.h"
+#include "ResourceLibrary.h"
 
 class RZFont
 {
@@ -83,23 +83,9 @@ public:
         return f;
     }
 
-    static std::vector<RZFont> ParseLibrary(const CMChunk& library)
-    {
-        std::vector<RZFont> out;
-        for (const CMChunk* res : library.FindChildren(GenSub_Resource))
-            out.push_back(Parse(*res));
-        return out;
-    }
-
     static std::vector<RZFont> All(const PKPackage& pkg)
     {
-        std::vector<RZFont> out;
-        for (const CMChunk& root : pkg.rootChunks)
-            if (root.GetMaskedID() == Root)
-                for (const CMChunk* lib : root.FindChildren(Gen_FontLibrary))
-                    for (RZFont& f : ParseLibrary(*lib))
-                        out.push_back(std::move(f));
-        return out;
+        return ParseLibraries<RZFont>(pkg, Gen_FontLibrary);
     }
 
     RZFont Renamed(const std::string& newName) const

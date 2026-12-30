@@ -7,8 +7,8 @@
 
 #include "../BaseUtils/BUCRC.h"
 #include "../Package/CMChunk.h"
-#include "../Package/PKPackage.h"
 #include "ResourceHeader.h"
+#include "ResourceLibrary.h"
 
 class RZTextStyle
 {
@@ -41,13 +41,7 @@ public:
 
     static std::vector<RZTextStyle> All(const PKPackage& pkg)
     {
-        std::vector<RZTextStyle> out;
-        for (const CMChunk& root : pkg.rootChunks)
-            if (root.GetMaskedID() == Root)
-                for (const CMChunk* lib : root.FindChildren(Gen_TextStyleLibrary))
-                    for (const CMChunk* res : lib->FindChildren(GenSub_Resource))
-                        out.push_back(Parse(*res));
-        return out;
+        return ParseLibraries<RZTextStyle>(pkg, Gen_TextStyleLibrary);
     }
 
     RZTextStyle Renamed(const std::string& newName) const

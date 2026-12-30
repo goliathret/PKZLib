@@ -7,8 +7,8 @@
 
 #include "../BaseUtils/BUCRC.h"
 #include "../Package/CMChunk.h"
-#include "../Package/PKPackage.h"
 #include "ResourceHeader.h"
+#include "ResourceLibrary.h"
 #include "ResourceReferences.h"
 
 class RZHudWindow
@@ -249,12 +249,6 @@ public:
 
     static std::vector<RZHudWindow> All(const PKPackage& pkg)
     {
-        std::vector<RZHudWindow> out;
-        for (const CMChunk& root : pkg.rootChunks)
-            if (root.GetMaskedID() == Root)
-                for (const CMChunk* lib : root.FindChildren(Gen_HUDLibrary))
-                    for (const CMChunk* res : lib->FindChildren(GenSub_Resource))
-                        out.push_back(Parse(*res));
-        return out;
+        return ParseLibraries<RZHudWindow>(pkg, Gen_HUDLibrary);
     }
 };
