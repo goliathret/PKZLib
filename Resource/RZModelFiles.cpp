@@ -4,12 +4,12 @@
 #include "RZModelScene.h"
 #include "RZTexture.h"
 #include "ResourceReferences.h"
-#include "detail/GltfFile.h"
+#include "detail/GltfSkeleton.h"
 #include <algorithm>
-#include <cstdio>
 #include <set>
 #include <tuple>
 
+using pkzlib::gltf::Hex;
 using pkzlib::gltf::ReadFile;
 using pkzlib::gltf::WriteFile;
 namespace fs = std::filesystem;
@@ -361,9 +361,7 @@ RZModelFiles::Report RZModelFiles::Rip(const PKPackage& source, const std::strin
         { return header.GetRawResourceType() == kCMResourceType_Texture && header.GetCRC() == crc; });
         if (!record)
         {
-            char text[16];
-            std::snprintf(text, sizeof(text), "0x%08X", crc);
-            report.missing.push_back(text);
+            report.missing.push_back(Hex(crc));
             continue;
         }
         const std::string name = HeaderOf(*record).GetName();
