@@ -25,7 +25,7 @@ namespace
     constexpr uint16_t kStripRestart = 0xFFFF;
     constexpr float kTextureCoordinateScale = 1024.f;
 
-    void Need(bool ok, const std::string& message)
+    void Require(bool ok, const std::string& message)
     {
         if (!ok)
             throw std::runtime_error("RZModelPicture: " + message);
@@ -55,7 +55,7 @@ namespace
 
     const CMChunk& FindModel(const PKPackage& package, const CMChunkResourceHeader& header)
     {
-        Need(!header.isLittleEndian && header.GetResourceType() == kCMResourceType_Geometry,
+        Require(!header.isLittleEndian && header.GetResourceType() == kCMResourceType_Geometry,
              "select an Xbox 360 model first");
         const CMChunk* resource = package.FindChunkIf([&](const CMChunk& chunk) {
             if (chunk.GetMaskedID() != GenSub_Resource || !chunk.FindChild(Geo_Geometry))
@@ -63,7 +63,7 @@ namespace
             const CMChunk* own = chunk.FindChild(GenSub_ResourceHeader);
             return own && CMChunkResourceHeader(*own).IsSameResource(header);
         });
-        Need(resource != nullptr, "the package has no model " + header.GetName());
+        Require(resource != nullptr, "the package has no model " + header.GetName());
         return *resource;
     }
 
@@ -73,7 +73,7 @@ namespace
         const CMChunk* own = postLoad && postLoad->GetMaskedID() == Gen_PostLoadData
                                  ? postLoad->FindChild(GenSub_ResourceHeader)
                                  : nullptr;
-        Need(own && CMChunkResourceHeader(*own).GetCRC() == header.GetCRC(), "no data for " + header.GetName());
+        Require(own && CMChunkResourceHeader(*own).GetCRC() == header.GetCRC(), "no data for " + header.GetName());
         return *postLoad;
     }
 
@@ -135,8 +135,8 @@ namespace
                 if (CMChunk* list = child.FindChild(GenSub_IndexList))
                     indices = list;
             }
-            Need(detailLevels == 1 && vertices && indices, "the model needs exactly one level of detail");
-            Need(RZGeometry::BlockChecksum(postLoad) ==
+            Require(detailLevels == 1 && vertices && indices, "the model needs exactly one level of detail");
+            Require(RZGeometry::BlockChecksum(postLoad) ==
                      CMChunkResourceHeader(*resource.FindChild(GenSub_ResourceHeader)).GetPostLoadDataCRC(),
                  "the model's checksum is not one this library can update");
         }
@@ -144,7 +144,7 @@ namespace
         void ShowTexture(size_t materialIndex, const CMChunk& donor, const CMChunkResourceHeader& texture)
         {
             CMChunk& material = *materials.at(materialIndex);
-            Need(!material.FindChild(MaterialAnim), "the material is animated");
+            Require(!material.FindChild(MaterialAnim), "the material is animated");
             const auto replaced = SampledTextures(material);
             ReplaceMaterial(*material.FindChild(Geo_MaterialInfo), donor, texture);
             ListTexture(texture.GetCRC(), replaced);
@@ -157,12 +157,12 @@ namespace
             const size_t vertexCount = Word(mesh, MeshLayout::kVertexCount);
             const size_t firstIndex = Word(mesh, MeshLayout::kIndexOffset);
             const size_t indexCount = Word(mesh, MeshLayout::kIndexCount);
-            Need(stride == kPictureVertexSize && !(Word(mesh, MeshLayout::kVertexFormat) & kSkinnedVertex),
+            Require(stride == kPictureVertexSize && !(Word(mesh, MeshLayout::kVertexFormat) & kSkinnedVertex),
                  "the model's vertices have another layout");
-            Need(firstVertex + vertexCount * stride <= vertices->data.size() &&
+            Require(firstVertex + vertexCount * stride <= vertices->data.size() &&
                      (firstIndex + indexCount) * sizeof(uint16_t) <= indices->data.size(),
                  "the model's buffers are truncated");
-            Need(vertexCount >= layout.panels.size() * 4 && indexCount >= layout.panels.size() * kIndicesPerPanel,
+            Require(vertexCount >= layout.panels.size() * 4 && indexCount >= layout.panels.size() * kIndicesPerPanel,
                  "the model has too few points for the picture");
 
             PutWord(mesh, MeshLayout::kVertexFormat, kPictureVertexFormat);
@@ -175,7 +175,7 @@ namespace
             const uint32_t checksum = RZGeometry::BlockChecksum(postLoad);
             for (CMChunk* chunk : {&resource, &postLoad})
                 CMChunkResourceHeader::SetPostLoadDataCRC(*chunk->FindChild(GenSub_ResourceHeader), checksum);
-            Need(resource.SerializedSize() == liveResource.SerializedSize() &&
+            Require(resource.SerializedSize() == liveResource.SerializedSize() &&
                      postLoad.SerializedSize() == livePostLoad.SerializedSize(),
                  "the edit would move other resources");
         }
@@ -218,7 +218,7 @@ namespace
                 used.merge(SampledTextures(*material));
 
             CMChunk* list = resource.FindChild(Geo_Geometry)->FindChild(Geo_TextureCRC);
-            Need(list && list->data.size() >= 4 && list->data.size() == 4 + size_t(Word(*list, 0)) * 4,
+            Require(list && list->data.size() >= 4 && list->data.size() == 4 + size_t(Word(*list, 0)) * 4,
                  "invalid texture list");
             size_t free = 0;
             for (size_t entry = 4; entry < list->data.size(); entry += 4)
@@ -229,7 +229,7 @@ namespace
                 if (!free && replaced.count(listed) && !used.count(listed))
                     free = entry;
             }
-            Need(free != 0, "the model's texture list has no room for the picture");
+            Require(free != 0, "the model's texture list has no room for the picture");
             PutWord(*list, free, crc);
         }
 
@@ -238,14 +238,14 @@ namespace
             CMChunk* found = nullptr;
             for (CMChunk* mesh : meshes)
             {
-                Need(mesh->version == kMeshVersion && mesh->data.size() > PKZFormat::kMeshDescriptorSize,
+                Require(mesh->version == kMeshVersion && mesh->data.size() > PKZFormat::kMeshDescriptorSize,
                      "unsupported mesh version");
                 if (mesh->data[PKZFormat::kMeshDescriptorSize] != materialIndex)
                     continue;
-                Need(!found && Word(*mesh, MeshLayout::kMaterialCount) == 1, "the material is not on exactly one mesh");
+                Require(!found && Word(*mesh, MeshLayout::kMaterialCount) == 1, "the material is not on exactly one mesh");
                 found = mesh;
             }
-            Need(found != nullptr, "no mesh uses the material");
+            Require(found != nullptr, "no mesh uses the material");
             return *found;
         }
 
@@ -254,7 +254,7 @@ namespace
         {
             const float halfHeight = std::tan(view.verticalFieldOfView / 2) * view.distance;
             const float halfWidth = halfHeight * view.aspect;
-            Need(view.distance > 0 && halfHeight > 0 && std::isfinite(halfWidth), "the view is invalid");
+            Require(view.distance > 0 && halfHeight > 0 && std::isfinite(halfWidth), "the view is invalid");
             const auto packed = [](float value) {
                 return uint16_t(int16_t(std::lround(value * kTextureCoordinateScale)));
             };
@@ -297,7 +297,7 @@ namespace
         {
             for (CMChunk* bounds : {resource.FindChild(Geo_Geometry)->FindChild(Geo_GeomInfo), postLoad.FindChild(Geo_GeomInfo)})
             {
-                Need(bounds && bounds->data.size() >= kBoundsSize, "the model has no bounds");
+                Require(bounds && bounds->data.size() >= kBoundsSize, "the model has no bounds");
                 const float x = point[0] - Float(*bounds, 0), y = point[1] - Float(*bounds, 4);
                 const float radius = std::hypot(std::hypot(x, y), point[2] - Float(*bounds, 8));
                 if (radius > Float(*bounds, 12))
@@ -441,7 +441,7 @@ RZModelPicture::View RZModelPicture::FlatBoard(const PKPackage& package, const C
             high[i % 3] = std::max(high[i % 3], mesh.positions[i]);
         }
     const float width = high[0] - low[0], height = high[2] - low[2];
-    Need(width > 0 && height > 0, "the model has no width or height to put a picture on");
+    Require(width > 0 && height > 0, "the model has no width or height to put a picture on");
 
     View view;
     view.aspect = width / height;
@@ -458,13 +458,13 @@ RZModelPicture::View RZModelPicture::DefaultView(const PKPackage& package, const
     return model.GetName().rfind("PhoneMenu_Dome", 0) == 0 ? PhoneMenu() : FlatBoard(package, model);
 }
 
-RZModelPicture::Layout RZModelPicture::LayOut(const Image& picture, uint32_t width, uint32_t height, const View& view,
+RZModelPicture::Layout RZModelPicture::BuildLayout(const Image& picture, uint32_t width, uint32_t height, const View& view,
                                               Fit fit, float focus)
 {
-    Need(picture.width && picture.height && picture.rgba.size() == size_t(picture.width) * picture.height * 4,
+    Require(picture.width && picture.height && picture.rgba.size() == size_t(picture.width) * picture.height * 4,
          "the picture is empty");
-    Need(width >= 32 && height >= 32 && width % 4 == 0 && height % 4 == 0, "the texture is too small for a picture");
-    Need(view.aspect > 0 && view.overscan >= 1.f, "the view is invalid");
+    Require(width >= 32 && height >= 32 && width % 4 == 0 && height % 4 == 0, "the texture is too small for a picture");
+    Require(view.aspect > 0 && view.overscan >= 1.f, "the view is invalid");
 
     const double pictureAspect = double(picture.width) / picture.height;
     if (std::fabs(pictureAspect / view.aspect - 1) < 0.01)
@@ -497,14 +497,14 @@ RZModelPicture::Layout RZModelPicture::LayOut(const Image& picture, uint32_t wid
     return layout;
 }
 
-std::vector<RZModelPicture::Donor> RZModelPicture::Donors(const PKPackage& package, const CMChunkResourceHeader& model,
+std::vector<RZModelPicture::Donor> RZModelPicture::FindDonors(const PKPackage& package, const CMChunkResourceHeader& model,
                                                           size_t material)
 {
     FindModel(package, model);
     const auto materials = FindPostLoad(package, model).FindChildren(Geo_Material);
-    Need(material < materials.size(), "the model has no material " + std::to_string(material));
+    Require(material < materials.size(), "the model has no material " + std::to_string(material));
     const CMChunk* target = materials[material]->FindChild(Geo_MaterialInfo);
-    Need(IsSupportedMaterial(target), "only materials of The Amazing Spider-Man on Xbox 360 are supported");
+    Require(IsSupportedMaterial(target), "only materials of The Amazing Spider-Man on Xbox 360 are supported");
 
     std::vector<Donor> donors;
     package.ForEachChunk([&](const CMChunk& chunk) {
@@ -548,7 +548,7 @@ std::unordered_set<uint32_t> RZModelPicture::FindReferences(const PKPackage& pac
     return found;
 }
 
-std::vector<CMChunkResourceHeader> RZModelPicture::UnusedTextures(const PKPackage& package)
+std::vector<CMChunkResourceHeader> RZModelPicture::FindUnusedTextures(const PKPackage& package)
 {
     constexpr uint32_t kSmallestSide = 128;
     std::vector<std::pair<size_t, CMChunkResourceHeader>> candidates;
@@ -586,13 +586,13 @@ std::vector<CMChunkResourceHeader> RZModelPicture::UnusedTextures(const PKPackag
 void RZModelPicture::Apply(PKPackage& package, const CMChunkResourceHeader& model,
                            const CMChunkResourceHeader& textureHeader, const Image& picture, const Options& options)
 {
-    const auto donors = Donors(package, model, options.material);
-    Need(!donors.empty(), "no picture material in this package fits " + model.GetName());
+    const auto donors = FindDonors(package, model, options.material);
+    Require(!donors.empty(), "no picture material in this package fits " + model.GetName());
 
     RZTexture texture = RZTexture::Load(package, textureHeader);
-    Need(texture.desc.Is2D(), "the texture is not a flat picture");
+    Require(texture.desc.Is2D(), "the texture is not a flat picture");
     const Layout layout =
-        LayOut(picture, texture.desc.width, texture.desc.height, options.view, options.fit, options.focus);
+        BuildLayout(picture, texture.desc.width, texture.desc.height, options.view, options.fit, options.focus);
     texture.Reencode(layout.texture.rgba.data(), texture.desc.width, texture.desc.height);
 
     ModelEdit edit(const_cast<CMChunk&>(FindModel(package, model)), const_cast<CMChunk&>(FindPostLoad(package, model)));

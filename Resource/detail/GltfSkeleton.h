@@ -9,7 +9,7 @@ void Mirror(CMTransforms& t);
 BUMatrix Mirror(BUMatrix m);
 
 std::string Hex(uint32_t value);
-uint32_t ReadCRC(const std::string& text);
+uint32_t ParseCRC(const std::string& text);
 std::string BoneName(const RZHierarchy::Bone& bone);
 
 std::vector<CMTransforms> BindPose(const RZHierarchy& skeleton);

@@ -10,8 +10,8 @@
 #include <set>
 #include <tuple>
 
-using pkzlib::gltf::ReadAll;
-using pkzlib::gltf::WriteAll;
+using pkzlib::gltf::ReadFile;
+using pkzlib::gltf::WriteFile;
 namespace fs = std::filesystem;
 
 namespace
@@ -30,7 +30,7 @@ void WriteNew(const fs::path& path, const std::vector<uint8_t>& bytes)
     fs::create_directories(path.parent_path());
     fs::path part = path;
     part += ".part";
-    WriteAll(part.u8string(), bytes.data(), bytes.size());
+    WriteFile(part.u8string(), bytes.data(), bytes.size());
     fs::rename(part, path);
 }
 
@@ -76,7 +76,7 @@ private:
     std::set<std::string> used;
 };
 
-CMChunk& Need(CMChunk& chunk, uint32_t id, const std::string& what)
+CMChunk& RequireChild(CMChunk& chunk, uint32_t id, const std::string& what)
 {
     CMChunk* child = chunk.FindChild(id);
     if (!child)
@@ -93,8 +93,8 @@ CMChunkResourceHeader HeaderOf(const CMChunk& resource)
 
 void SetChecksum(CMChunk& resource, const std::string& name, uint32_t crc)
 {
-    for (CMChunk* owner : {&resource, &Need(resource, Gen_PostLoadData, name)})
-        CMChunkResourceHeader::SetPostLoadDataCRC(Need(*owner, GenSub_ResourceHeader, name), crc);
+    for (CMChunk* owner : {&resource, &RequireChild(resource, Gen_PostLoadData, name)})
+        CMChunkResourceHeader::SetPostLoadDataCRC(RequireChild(*owner, GenSub_ResourceHeader, name), crc);
 }
 
 void CheckOwner(const fs::path& path, const CMChunk& resource)
@@ -106,7 +106,7 @@ void CheckOwner(const fs::path& path, const CMChunk& resource)
 bool IsSame(const RZModelScene& a, const RZModelScene& b)
 {
     const auto values = [](const RZModelScene::Vertex& v)
-    { return std::tie(v.position, v.normal, v.tangent, v.color, v.uvs, v.bones, v.weights, v.moves); };
+    { return std::tie(v.position, v.normal, v.tangent, v.color, v.uvs, v.bones, v.weights, v.morphDeltas); };
     return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(),
                       [&](const RZModelScene::Part& x, const RZModelScene::Part& y)
                       {
@@ -119,9 +119,9 @@ bool IsSame(const RZModelScene& a, const RZModelScene& b)
 void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, const RZHierarchy& skeleton,
               RZModelFiles::Report& report)
 {
-    CMChunk& geometry = Need(model, Geo_Geometry, name);
-    CMChunk& buffers = Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
-    const std::vector<uint8_t> file = ReadAll(path.u8string());
+    CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
+    CMChunk& buffers = RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    const std::vector<uint8_t> file = ReadFile(path.u8string());
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const std::vector<uint8_t> untouched = original.ToGlb(skeleton);
     if (file == untouched)
@@ -132,16 +132,16 @@ void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, con
     for (const auto& notes : {scene.notes, scene.ToModel(geometry, buffers)})
         for (const std::string& note : notes)
             report.notes.push_back(name + ": " + note);
-    SetChecksum(model, name, PKChunkBuilders::DataChecksum(Need(model, Gen_PostLoadData, name)));
+    SetChecksum(model, name, PKChunkBuilders::DataChecksum(RequireChild(model, Gen_PostLoadData, name)));
     report.changed.push_back(name);
 }
 
 void AddModel(Files& files, CMChunk model, const RZHierarchy& skeleton, const fs::path& folder)
 {
     const std::string name = HeaderOf(model).GetName();
-    CMChunk& geometry = Need(model, Geo_Geometry, name);
+    CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
     const RZModelScene scene =
-        RZModelScene::FromModel(geometry, Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name));
+        RZModelScene::FromModel(geometry, RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name));
     CheckOwner(folder / kModel, model);
     const size_t first = files.size();
     files.emplace_back(folder / kModel, std::vector<uint8_t>());
@@ -165,7 +165,7 @@ CMChunk ReadModel(const RZHierarchy& skeleton, const fs::path& folder, RZModelFi
 {
     CMChunk model = CMChunk::ReadFromFile(folder / kModel);
     const std::string name = HeaderOf(model).GetName();
-    for (CMChunk& child : Need(model, Geo_Geometry, name).children)
+    for (CMChunk& child : RequireChild(model, Geo_Geometry, name).children)
     {
         if (child.GetMaskedID() != Geo_Material)
             continue;
@@ -193,7 +193,7 @@ Picture OpenPicture(CMChunk& resource)
 {
     Picture picture;
     picture.texture.name = HeaderOf(resource).GetName();
-    picture.data = &Need(Need(resource, Gen_PostLoadData, picture.texture.name), Texture_Data, picture.texture.name);
+    picture.data = &RequireChild(RequireChild(resource, Gen_PostLoadData, picture.texture.name), Texture_Data, picture.texture.name);
     if (picture.data->version != RZTexture::kTextureDataVersion || picture.data->isLittleEndian)
         throw std::runtime_error(picture.texture.name + " is no texture of Edge of Time for the Xbox 360");
     picture.texture.desc = RZTexture::Descriptor::Parse(*picture.data);
@@ -267,7 +267,7 @@ CMChunk ReadTexture(const fs::path& path, RZModelFiles::Report& report)
     CMChunk texture = CMChunk::ReadFromFile(path);
     const CMChunkResourceHeader header = HeaderOf(texture);
     const fs::path file = fs::path(path).replace_extension(".dds");
-    const std::vector<uint8_t> dds = ReadAll(file.u8string());
+    const std::vector<uint8_t> dds = ReadFile(file.u8string());
     const Picture picture = OpenPicture(texture);
     if (!picture.isWhole || dds != picture.texture.ToDds())
         SetPicture(texture, dds, file.u8string(), report.notes);
@@ -380,22 +380,22 @@ std::vector<uint8_t> RZModelFiles::ExportMesh(const CMChunk& model, const RZHier
 {
     CMChunk copy = model;
     const std::string name = HeaderOf(copy).GetName();
-    CMChunk& buffers = Need(Need(copy, Gen_PostLoadData, name), Geo_GeomLOD, name);
-    return RZModelScene::FromModel(Need(copy, Geo_Geometry, name), buffers).ToGlb(skeleton);
+    CMChunk& buffers = RequireChild(RequireChild(copy, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    return RZModelScene::FromModel(RequireChild(copy, Geo_Geometry, name), buffers).ToGlb(skeleton);
 }
 
 std::vector<std::string> RZModelFiles::ImportMesh(CMChunk& model, const std::vector<uint8_t>& glb,
                                                   const std::string& path, const RZHierarchy& skeleton)
 {
     const std::string name = HeaderOf(model).GetName();
-    CMChunk& geometry = Need(model, Geo_Geometry, name);
-    CMChunk& buffers = Need(Need(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
+    CMChunk& buffers = RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const RZModelScene scene = RZModelScene::FromGlb(glb, path, skeleton, original);
     std::vector<std::string> notes = scene.notes;
     for (std::string& note : scene.ToModel(geometry, buffers))
         notes.push_back(std::move(note));
-    SetChecksum(model, name, PKChunkBuilders::DataChecksum(Need(model, Gen_PostLoadData, name)));
+    SetChecksum(model, name, PKChunkBuilders::DataChecksum(RequireChild(model, Gen_PostLoadData, name)));
     return notes;
 }
 

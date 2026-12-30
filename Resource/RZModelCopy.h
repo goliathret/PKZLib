@@ -20,8 +20,8 @@ public:
     {
         uint32_t crc = 0, languageMask = 0;
         std::string name;
-        uint32_t lods = 0, materials = 0, meshes = 0, vertices = 0, indices = 0;
-        uint32_t bones = 0;
+        uint32_t lodCount = 0, materialCount = 0, meshCount = 0, vertexCount = 0, indexCount = 0;
+        uint32_t requiredBoneCount = 0;
         std::vector<uint32_t> parts;
         std::vector<Item> textures;
     };

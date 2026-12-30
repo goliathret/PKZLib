@@ -32,7 +32,7 @@ std::string Hex(uint32_t value)
     std::snprintf(text, sizeof(text), "0x%08X", value);
     return text;
 }
-uint32_t ReadCRC(const std::string& text)
+uint32_t ParseCRC(const std::string& text)
 {
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
     {

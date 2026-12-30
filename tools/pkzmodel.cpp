@@ -54,8 +54,8 @@ int List(const PKPackage& package, const std::string& filter)
         const bool hasOwnName = BUCRC().Generate(plain.c_str()) == model.crc ||
                                 BUCRC().Generate(model.name.c_str()) == model.crc;
         std::printf("0x%08X  %-44s lods %u  meshes %2u  materials %2u  vertices %6u  indices %6u  bones %3u"
-                    "  textures %2zu  parts %zu%s\n", model.crc, model.name.c_str(), model.lods, model.meshes,
-                    model.materials, model.vertices, model.indices, model.bones, model.textures.size(),
+                    "  textures %2zu  parts %zu%s\n", model.crc, model.name.c_str(), model.lodCount, model.meshCount,
+                    model.materialCount, model.vertexCount, model.indexCount, model.requiredBoneCount, model.textures.size(),
                     model.parts.size(), hasOwnName ? "" : "  only by number");
     }
     return 0;

@@ -7,9 +7,9 @@ namespace pkzlib::geometry_detail
 {
 namespace
 {
-constexpr uint32_t kKeptVertices = 16;
-constexpr size_t kMostTriangles = 12;
-constexpr size_t kMostStarts = 8;
+constexpr uint32_t kCacheSize = 16;
+constexpr size_t kMaxStripTriangles = 12;
+constexpr size_t kMaxStarts = 8;
 constexpr float kRestartCost = 1;
 
 class StripMaker
@@ -48,7 +48,7 @@ public:
             for (const uint16_t vertex : best.vertices)
             {
                 out.push_back(vertex);
-                if (!IsKept(vertex, loads))
+                if (!IsCached(vertex, loads))
                     loaded[vertex] = ++loads;
             }
             for (const uint32_t triangle : best.triangles)
@@ -73,9 +73,9 @@ private:
         float cost = 0;
     };
 
-    bool IsKept(uint32_t vertex, uint32_t now) const
+    bool IsCached(uint32_t vertex, uint32_t now) const
     {
-        return loaded[vertex] != 0 && now - loaded[vertex] < kKeptVertices;
+        return loaded[vertex] != 0 && now - loaded[vertex] < kCacheSize;
     }
     uint32_t Corner(uint32_t triangle, uint32_t corner) const { return triangles[size_t(triangle) * 3 + corner % 3]; }
 
@@ -97,7 +97,7 @@ private:
         strip.vertices = {uint16_t(Corner(triangle, turn + 1)), uint16_t(Corner(triangle, turn)),
                           uint16_t(Corner(triangle, turn + 2))};
         strip.triangles = {triangle};
-        while (strip.triangles.size() < kMostTriangles)
+        while (strip.triangles.size() < kMaxStripTriangles)
         {
             const uint32_t before = strip.vertices[strip.vertices.size() - 2], last = strip.vertices.back();
             const Edge* next = strip.triangles.size() % 2 ? Find(before, last) : Find(last, before);
@@ -109,7 +109,7 @@ private:
         }
         uint32_t count = 0;
         for (const uint16_t vertex : strip.vertices)
-            count += !IsKept(vertex, loads + count);
+            count += !IsCached(vertex, loads + count);
         strip.cost = (float(count) + kRestartCost) / float(strip.triangles.size());
         return strip;
     }
@@ -120,7 +120,7 @@ private:
         std::vector<uint32_t> found;
         for (const uint32_t triangle : strip.triangles)
         {
-            for (uint32_t i = 0; i < 3 && found.size() < kMostStarts; ++i)
+            for (uint32_t i = 0; i < 3 && found.size() < kMaxStarts; ++i)
             {
                 if (const Edge* edge = Find(Corner(triangle, i + 1), Corner(triangle, i)))
                 {

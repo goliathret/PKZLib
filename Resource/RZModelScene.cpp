@@ -22,10 +22,10 @@ using Vector = std::array<float, 3>;
 using Part = RZModelScene::Part;
 using Vertex = RZModelScene::Vertex;
 
-constexpr size_t kMostBones = 59, kMostVertices = 43000;
+constexpr size_t kMaxMeshBones = 59, kMaxVertices = 43000;
 constexpr uint8_t kFill = 0xAA;
 constexpr size_t kVertexAlign = 32;
-constexpr float kLeastMove = 1e-5f;
+constexpr float kMinMorphDelta = 1e-5f;
 
 constexpr uint32_t kNormal = 0x2, kTangent = 0x4, kColor = 0x10, kPacked = 0x600, kSkin = 0x1000, kMorph = 0x4000;
 constexpr uint32_t kUVs = 0x1E0;
@@ -41,16 +41,16 @@ uint32_t Stride(uint32_t format)
            UVCount(format) * 4 + (format & kSkin ? 8 : 0);
 }
 
-const CMChunk& Child(const CMChunk& chunk, uint32_t id, const char* what)
+const CMChunk& RequireChild(const CMChunk& chunk, uint32_t id, const char* what)
 {
     const CMChunk* child = chunk.FindChild(id);
     if (!child || chunk.isLittleEndian)
         throw std::runtime_error(std::string("this is no model of Edge of Time for the Xbox 360, it lacks ") + what);
     return *child;
 }
-CMChunk& Child(CMChunk& chunk, uint32_t id, const char* what)
+CMChunk& RequireChild(CMChunk& chunk, uint32_t id, const char* what)
 {
-    return const_cast<CMChunk&>(Child(std::as_const(chunk), id, what));
+    return const_cast<CMChunk&>(RequireChild(std::as_const(chunk), id, what));
 }
 uint32_t Word(const CMChunk& chunk, size_t index)
 {
@@ -77,12 +77,12 @@ float Number(uint32_t bits)
 uint32_t Get16(const uint8_t* data) { return uint32_t(data[0]) << 8 | data[1]; }
 uint32_t Get32(const uint8_t* data) { return Get16(data) << 16 | Get16(data + 2); }
 
-uint32_t PackPart(float value, uint32_t bits)
+uint32_t PackSigned(float value, uint32_t bits)
 {
     const float scale = float((1u << (bits - 1)) - 1);
     return uint32_t(std::lround(std::clamp(value, -1.f, 1.f) * scale)) & ((1u << bits) - 1);
 }
-float UnpackPart(uint32_t value, uint32_t bits)
+float UnpackSigned(uint32_t value, uint32_t bits)
 {
     const float scale = float((1u << (bits - 1)) - 1);
     return std::max(float(int32_t(value << (32 - bits)) >> (32 - bits)) / scale, -1.f);
@@ -133,7 +133,7 @@ std::vector<Mesh> ReadMeshes(const CMChunk& lod)
         for (size_t i = 0; i < mesh.words[7]; ++i)
             mesh.palette.push_back(Word(*chunk, kMeshWords + i));
         const uint32_t format = mesh.Format();
-        if (chunk->version != 8 || (format & kPacked) != kPacked || UVCount(format) > RZModelScene::kMostUVs ||
+        if (chunk->version != 8 || (format & kPacked) != kPacked || UVCount(format) > RZModelScene::kMaxUVs ||
             (format & ~(kNormal | kTangent | kColor | kPacked | kSkin | kMorph | kUVs | 1)) ||
             mesh.words[2] != Stride(format) || mesh.palette.empty())
             throw std::runtime_error("a mesh has the format " + Hex(format) + ", which is not supported");
@@ -147,9 +147,9 @@ std::vector<Mesh> ReadMeshes(const CMChunk& lod)
 const CMChunk& OnlyLod(const CMChunk& geometry)
 {
     if (geometry.FindChildren(Geo_GeomLOD).size() != 1 ||
-        Word(Child(geometry, Geo_GeomInfo, "its size"), kInfoLods) != 1)
+        Word(RequireChild(geometry, Geo_GeomInfo, "its size"), kInfoLods) != 1)
         throw std::runtime_error("models with more than one level of detail are not supported");
-    return Child(geometry, Geo_GeomLOD, "its meshes");
+    return RequireChild(geometry, Geo_GeomLOD, "its meshes");
 }
 
 Vertex ReadVertex(const uint8_t* data, const Mesh& mesh)
@@ -166,12 +166,12 @@ Vertex ReadVertex(const uint8_t* data, const Mesh& mesh)
     if (format & kNormal)
     {
         const uint32_t word = next();
-        vertex.normal = {UnpackPart(word, 11), UnpackPart(word >> 11, 11), UnpackPart(word >> 22, 10)};
+        vertex.normal = {UnpackSigned(word, 11), UnpackSigned(word >> 11, 11), UnpackSigned(word >> 22, 10)};
     }
     if (format & kTangent)
     {
         const uint32_t word = next();
-        vertex.tangent = {UnpackPart(word, 10), UnpackPart(word >> 10, 10), UnpackPart(word >> 20, 10),
+        vertex.tangent = {UnpackSigned(word, 10), UnpackSigned(word >> 10, 10), UnpackSigned(word >> 20, 10),
                           word >> 31 ? -1.f : 1.f};
     }
     if (format & kColor)
@@ -235,7 +235,7 @@ std::vector<uint32_t> ReadStrips(const CMChunk& list, const Mesh& mesh)
 void ReadShapes(const CMChunk& morph, size_t shapes, const Mesh& mesh, Part& part)
 {
     for (Vertex& vertex : part.vertices)
-        vertex.moves.resize(shapes);
+        vertex.morphDeltas.resize(shapes);
     for (size_t shape = 0; shape < shapes; ++shape)
     {
         const uint32_t offset = Word(morph, mesh.ShapeOffset() / 4 + shape);
@@ -248,7 +248,7 @@ void ReadShapes(const CMChunk& morph, size_t shapes, const Mesh& mesh, Part& par
             if (uint64_t(first) + count > part.vertices.size())
                 throw std::runtime_error("a shape moves a vertex that its mesh does not have");
             for (uint32_t i = first; i < first + count; ++i, at += 3)
-                part.vertices[i].moves[shape] = {Number(Word(morph, at)), Number(Word(morph, at + 1)),
+                part.vertices[i].morphDeltas[shape] = {Number(Word(morph, at)), Number(Word(morph, at + 1)),
                                                  Number(Word(morph, at + 2))};
         }
     }
@@ -259,11 +259,11 @@ struct PackedVertex
     std::vector<uint32_t> words;
     std::array<uint16_t, 4> bones{};
     std::array<uint8_t, 4> weights{};
-    std::vector<Vector> moves;
+    std::vector<Vector> morphDeltas;
 
     bool operator<(const PackedVertex& other) const
     {
-        return std::tie(words, bones, weights, moves) < std::tie(other.words, other.bones, other.weights, other.moves);
+        return std::tie(words, bones, weights, morphDeltas) < std::tie(other.words, other.bones, other.weights, other.morphDeltas);
     }
 };
 
@@ -315,14 +315,14 @@ PackedVertex Pack(const Vertex& vertex, uint32_t format, size_t shapes)
     if (format & kNormal)
     {
         finite(vertex.normal);
-        out.words.push_back(PackPart(vertex.normal[0], 11) | PackPart(vertex.normal[1], 11) << 11 |
-                            PackPart(vertex.normal[2], 10) << 22);
+        out.words.push_back(PackSigned(vertex.normal[0], 11) | PackSigned(vertex.normal[1], 11) << 11 |
+                            PackSigned(vertex.normal[2], 10) << 22);
     }
     if (format & kTangent)
     {
         finite(vertex.tangent);
-        out.words.push_back(PackPart(vertex.tangent[0], 10) | PackPart(vertex.tangent[1], 10) << 10 |
-                            PackPart(vertex.tangent[2], 10) << 20 | (vertex.tangent[3] < 0 ? 3u : 1u) << 30);
+        out.words.push_back(PackSigned(vertex.tangent[0], 10) | PackSigned(vertex.tangent[1], 10) << 10 |
+                            PackSigned(vertex.tangent[2], 10) << 20 | (vertex.tangent[3] < 0 ? 3u : 1u) << 30);
     }
     if (format & kColor)
     {
@@ -340,18 +340,18 @@ PackedVertex Pack(const Vertex& vertex, uint32_t format, size_t shapes)
         out.words.push_back(pack(vertex.uvs[i][0]) << 16 | pack(vertex.uvs[i][1]));
     }
     PackWeights(vertex, out);
-    out.moves = vertex.moves;
-    out.moves.resize(shapes);
+    out.morphDeltas = vertex.morphDeltas;
+    out.morphDeltas.resize(shapes);
     bool moves = false;
-    for (Vector& move : out.moves)
+    for (Vector& move : out.morphDeltas)
     {
         finite(move);
-        if (std::max({std::abs(move[0]), std::abs(move[1]), std::abs(move[2])}) < kLeastMove)
+        if (std::max({std::abs(move[0]), std::abs(move[1]), std::abs(move[2])}) < kMinMorphDelta)
             move = {};
         moves = moves || move != Vector{};
     }
     if (!moves)
-        out.moves.clear();
+        out.morphDeltas.clear();
     return out;
 }
 
@@ -360,7 +360,7 @@ class Shaders
 public:
     explicit Shaders(const CMChunk& material)
     {
-        const CMChunkMaterialInfo info = CMChunkMaterialInfo::Parse(Child(material, Geo_MaterialInfo, "a surface"));
+        const CMChunkMaterialInfo info = CMChunkMaterialInfo::Parse(RequireChild(material, Geo_MaterialInfo, "a surface"));
         name = info.name;
         for (const CMChunkMaterialInfo::Pass& pass : info.passes)
             if (pass.variant < has.size() && pass.vertex.virtualSize)
@@ -369,9 +369,9 @@ public:
             has.fill(true);
     }
     const std::string& GetName() const { return name; }
-    bool HasShapes() const { return has[Info::kVariantMorph] || has[Info::kVariantSkinnedMorph]; }
-    size_t MostBones(bool shapes) const { return HasSeveral(shapes) ? kMostBones : 1; }
-    size_t FewestBones(bool shapes) const
+    bool HasMorphs() const { return has[Info::kVariantMorph] || has[Info::kVariantSkinnedMorph]; }
+    size_t MaxBones(bool shapes) const { return HasSeveral(shapes) ? kMaxMeshBones : 1; }
+    size_t MinBones(bool shapes) const
     {
         return HasSeveral(shapes) && !has[shapes ? Info::kVariantMorph : Info::kVariantRigid] ? 2 : 1;
     }
@@ -439,7 +439,7 @@ public:
                 if (left[t] == kTaken)
                     continue;
                 const size_t more = NewBones(t);
-                const bool fits = count + NewVertices(t) <= kMostVertices;
+                const bool fits = count + NewVertices(t) <= kMaxVertices;
                 if (fits && !more)
                 {
                     Take(t, mesh);
@@ -527,7 +527,7 @@ struct Buffers
             size_t length = 0;
             for (size_t v = 0; v < order.size(); ++v)
             {
-                const Vector move = order[v]->moves.empty() ? Vector{} : order[v]->moves[shape];
+                const Vector move = order[v]->morphDeltas.empty() ? Vector{} : order[v]->morphDeltas[shape];
                 if (move == Vector{})
                 {
                     length = 0;
@@ -588,7 +588,7 @@ Mesh WriteMesh(const Group& group, const std::vector<uint32_t>& corners, const M
     bool hasShapes = false;
     for (const PackedVertex* vertex : order)
     {
-        hasShapes = hasShapes || !vertex->moves.empty();
+        hasShapes = hasShapes || !vertex->morphDeltas.empty();
         for (uint32_t i = 0; i < 4 && vertex->weights[i]; ++i)
         {
             bones.insert(vertex->bones[i]);
@@ -664,7 +664,7 @@ struct Slope
 
 size_t FindTangentMap(const RZModelScene& original, uint32_t material)
 {
-    std::array<float, RZModelScene::kMostUVs> scores{};
+    std::array<float, RZModelScene::kMaxUVs> scores{};
     float corners = 0;
     for (const Part& part : original.parts)
     {
@@ -778,7 +778,7 @@ BUJson WritePart(Writer& out, const Part& part, size_t shapes, bool hasShapes)
         weights.insert(weights.end(), vertex.weights.begin(), vertex.weights.end());
         for (size_t i = 0; i < moves.size(); ++i)
         {
-            const Vector move = vertex.moves.empty() ? Vector{} : vertex.moves[i];
+            const Vector move = vertex.morphDeltas.empty() ? Vector{} : vertex.morphDeltas[i];
             moves[i].insert(moves[i].end(), {move[0] == 0 ? 0 : -move[0], move[1], move[2]});
         }
     }
@@ -811,7 +811,7 @@ BUJson WritePart(Writer& out, const Part& part, size_t shapes, bool hasShapes)
     return json;
 }
 
-std::string WithoutNumber(const std::string& name)
+std::string StripNumberSuffix(const std::string& name)
 {
     const size_t dot = name.rfind('.');
     return dot != std::string::npos && dot + 1 < name.size() &&
@@ -833,7 +833,7 @@ public:
     RZModelScene Read()
     {
         scene.materials = original.materials;
-        scene.shapes = original.shapes;
+        scene.morphCRCs = original.morphCRCs;
         ReadNodes();
         const std::vector<BUJson>& nodes = List("nodes");
         for (uint32_t i = 0; i < nodes.size(); ++i)
@@ -947,11 +947,11 @@ private:
 
     const uint16_t* FindBone(const std::string& name) const
     {
-        for (const std::string& text : {name, WithoutNumber(name)})
+        for (const std::string& text : {name, StripNumberSuffix(name)})
         {
             try
             {
-                const auto bone = bones.find(ReadCRC(text));
+                const auto bone = bones.find(ParseCRC(text));
                 if (bone != bones.end())
                     return &bone->second;
             }
@@ -1001,8 +1001,8 @@ private:
 
     uint16_t UseBone(Joint& joint, const std::string& object)
     {
-        if (!joint.isExact && WithoutNumber(joint.name) == "neutral_bone")
-            throw WithoutBone(object);
+        if (!joint.isExact && StripNumberSuffix(joint.name) == "neutral_bone")
+            throw UnweightedVertexError(object);
         if (!joint.bone)
             throw std::runtime_error(path + ": " + object + " hangs on " + joint.name +
                                      ". The game has no such bone, and none above it.");
@@ -1011,7 +1011,7 @@ private:
         joint.isUsed = true;
         return *joint.bone;
     }
-    std::runtime_error WithoutBone(const std::string& object) const
+    std::runtime_error UnweightedVertexError(const std::string& object) const
     {
         return std::runtime_error(path + ": some vertices of " + object +
                                   " belong to no bone. In Blender, Select > All by Trait > Ungrouped Vertices finds "
@@ -1051,18 +1051,18 @@ private:
     void CompareParts()
     {
         size_t lost = 0, some = 0;
-        for (size_t i = 0; i < scene.shapes.size(); ++i)
+        for (size_t i = 0; i < scene.morphCRCs.size(); ++i)
         {
             const auto moves = [&](const Part& part, const Vertex& vertex)
             {
-                return part.HasShapes() && !vertex.moves.empty() &&
-                       Dot(vertex.moves[i], vertex.moves[i]) > kLeastMove * kLeastMove;
+                return part.HasMorphs() && !vertex.morphDeltas.empty() &&
+                       Dot(vertex.morphDeltas[i], vertex.morphDeltas[i]) > kMinMorphDelta * kMinMorphDelta;
             };
             if (HasVertex(original, moves) && !HasVertex(scene, moves))
                 some = lost++ ? some : i;
         }
         if (lost)
-            Note("Shapes that move nothing any more: " + std::to_string(lost) + ", such as " + Hex(scene.shapes[some]) +
+            Note("Shapes that move nothing any more: " + std::to_string(lost) + ", such as " + Hex(scene.morphCRCs[some]) +
                  ". Export with shape keys, and without applying the modifiers.");
         for (uint32_t i = 0; i < scene.materials.size(); ++i)
         {
@@ -1107,10 +1107,10 @@ private:
         for (size_t i = 0; i < count; ++i)
         {
             const std::string name = names && i < names->Items().size() ? names->Items()[i].AsString()
-                                     : i < scene.shapes.size()          ? Hex(scene.shapes[i])
+                                     : i < scene.morphCRCs.size()          ? Hex(scene.morphCRCs[i])
                                                                         : std::to_string(i);
-            for (size_t k = 0; k < scene.shapes.size(); ++k)
-                if (name == Hex(scene.shapes[k]))
+            for (size_t k = 0; k < scene.morphCRCs.size(); ++k)
+                if (name == Hex(scene.morphCRCs[k]))
                     shapes[i] = k;
             if (shapes[i] == SIZE_MAX)
                 Note("The shape " + name + " of " + object + " is left out, the game does not know it.");
@@ -1122,7 +1122,7 @@ private:
     {
         const BUJson* index = primitive.Find("material");
         const std::string name = index ? Name(Item("materials", index->AsIndex()), "without a name") : "none";
-        for (const std::string& text : {name, WithoutNumber(name)})
+        for (const std::string& text : {name, StripNumberSuffix(name)})
             for (size_t i = 0; i < names.size(); ++i)
                 if (BUCRC().Generate(text) == BUCRC().Generate(names[i]) && OriginalPart(uint32_t(i)))
                     return uint32_t(i);
@@ -1249,9 +1249,9 @@ private:
             {
                 if (shapes[i] == SIZE_MAX)
                     continue;
-                vertex.moves.resize(scene.shapes.size());
+                vertex.morphDeltas.resize(scene.morphCRCs.size());
                 if (!targets[i].empty())
-                    vertex.moves[shapes[i]] = mirror(turn(&targets[i][v * 3]));
+                    vertex.morphDeltas[shapes[i]] = mirror(turn(&targets[i][v * 3]));
             }
             part.vertices.push_back(std::move(vertex));
         }
@@ -1301,7 +1301,7 @@ private:
             }
         }
         if (!(sum > 0))
-            throw WithoutBone(object);
+            throw UnweightedVertexError(object);
         for (auto& column : place.m)
             for (float& value : column)
                 value /= sum;
@@ -1357,16 +1357,16 @@ RZModelScene RZModelScene::FromModel(const CMChunk& geometry, const CMChunk& buf
 {
     RZModelScene scene;
     for (const CMChunk* material : geometry.FindChildren(Geo_Material))
-        scene.materials.push_back(CMChunkMaterialInfo::Parse(Child(*material, Geo_MaterialInfo, "a surface")).name);
+        scene.materials.push_back(CMChunkMaterialInfo::Parse(RequireChild(*material, Geo_MaterialInfo, "a surface")).name);
     if (const CMChunk* names = geometry.FindChild(Geo_MorphCRC))
     {
-        scene.shapes.resize(names->data.size() / 8);
-        for (size_t i = 0; i < scene.shapes.size(); ++i)
-            scene.shapes.at(Word(*names, i * 2 + 1)) = Word(*names, i * 2);
+        scene.morphCRCs.resize(names->data.size() / 8);
+        for (size_t i = 0; i < scene.morphCRCs.size(); ++i)
+            scene.morphCRCs.at(Word(*names, i * 2 + 1)) = Word(*names, i * 2);
     }
     const std::vector<Mesh> meshes = ReadMeshes(OnlyLod(geometry));
-    const CMChunk& vertices = Child(buffers, GenSub_VertexList, "its vertices");
-    const CMChunk& indices = Child(buffers, GenSub_IndexList, "its triangles");
+    const CMChunk& vertices = RequireChild(buffers, GenSub_VertexList, "its vertices");
+    const CMChunk& indices = RequireChild(buffers, GenSub_IndexList, "its triangles");
     for (const Mesh& mesh : meshes)
     {
         const uint32_t format = mesh.Format(), stride = Stride(format);
@@ -1386,16 +1386,16 @@ RZModelScene RZModelScene::FromModel(const CMChunk& geometry, const CMChunk& buf
     }
     for (size_t i = 0; i < meshes.size(); ++i)
         if (meshes[i].ShapeOffset() != kNoShapes)
-            ReadShapes(Child(buffers, Geo_Morph, "its shapes"), scene.shapes.size(), meshes[i], scene.parts[i]);
+            ReadShapes(RequireChild(buffers, Geo_Morph, "its shapes"), scene.morphCRCs.size(), meshes[i], scene.parts[i]);
     return scene;
 }
 
 std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffers) const
 {
     std::vector<std::string> lost;
-    CMChunk& info = Child(geometry, Geo_GeomInfo, "its size");
+    CMChunk& info = RequireChild(geometry, Geo_GeomInfo, "its size");
     CMChunk& lod = const_cast<CMChunk&>(OnlyLod(geometry));
-    const CMChunk& lodInfo = Child(lod, Geo_GeomLODInfo, "its meshes");
+    const CMChunk& lodInfo = RequireChild(lod, Geo_GeomLODInfo, "its meshes");
     const std::vector<Mesh> old = ReadMeshes(lod);
     const std::vector<const CMChunk*> surfaces = std::as_const(geometry).FindChildren(Geo_Material);
     Buffers out;
@@ -1422,10 +1422,10 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
                 std::vector<PackedVertex> packed;
                 for (const Vertex& vertex : part.vertices)
                 {
-                    packed.push_back(Pack(vertex, old[i].Format(), shapes.size()));
-                    if (!packed.back().moves.empty() && !shaders.HasShapes())
+                    packed.push_back(Pack(vertex, old[i].Format(), morphCRCs.size()));
+                    if (!packed.back().morphDeltas.empty() && !shaders.HasMorphs())
                     {
-                        packed.back().moves.clear();
+                        packed.back().morphDeltas.clear();
                         isLost = true;
                     }
                 }
@@ -1433,7 +1433,7 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
                 {
                     const PackedVertex &a = packed.at(part.triangles[t]), &b = packed.at(part.triangles[t + 1]),
                                        &c = packed.at(part.triangles[t + 2]);
-                    Group& group = a.moves.empty() && b.moves.empty() && c.moves.empty() ? still : moving;
+                    Group& group = a.morphDeltas.empty() && b.morphDeltas.empty() && c.morphDeltas.empty() ? still : moving;
                     group.AddTriangle(a, b, c);
                 }
             }
@@ -1441,13 +1441,13 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
                 lost.push_back("The shapes do not move " + shaders.GetName() + ", as its shaders can not do that.");
             for (const Group* group : {&still, &moving})
             {
-                const size_t fewest = shaders.FewestBones(group == &moving);
-                Splitter splitter(*group, shaders.MostBones(group == &moving));
+                const size_t fewest = shaders.MinBones(group == &moving);
+                Splitter splitter(*group, shaders.MaxBones(group == &moving));
                 try
                 {
                     for (std::vector<uint32_t> corners = splitter.Next(); !corners.empty(); corners = splitter.Next())
                     {
-                        meshes.push_back(WriteMesh(*group, corners, old[i], shapes.size(), fewest, out));
+                        meshes.push_back(WriteMesh(*group, corners, old[i], morphCRCs.size(), fewest, out));
                         ++counts[kind];
                     }
                 }
@@ -1507,19 +1507,19 @@ std::vector<std::string> RZModelScene::ToModel(CMChunk& geometry, CMChunk& buffe
     lod.children = std::move(children);
     for (CMChunk* chunk : {&lod, &buffers})
         for (size_t kind = 0; kind < counts.size(); ++kind)
-            SetWord(Child(*chunk, Geo_GeomLODInfo, "its meshes"), kind, counts[kind]);
+            SetWord(RequireChild(*chunk, Geo_GeomLODInfo, "its meshes"), kind, counts[kind]);
     for (size_t i = 0; i < 3; ++i)
         SetWord(info, kInfoSphere + i, Bits(center[i]));
     SetWord(info, kInfoSphere + 3, Bits(radius));
     SetWord(info, kInfoMeshes, uint32_t(meshes.size()));
     SetWord(info, kInfoPalettes, palettes);
 
-    Child(buffers, GenSub_VertexList, "its vertices").data = std::move(out.vertices);
-    Child(buffers, GenSub_IndexList, "its triangles").data = std::move(out.indices);
+    RequireChild(buffers, GenSub_VertexList, "its vertices").data = std::move(out.vertices);
+    RequireChild(buffers, GenSub_IndexList, "its triangles").data = std::move(out.indices);
     if (CMChunk* morph = buffers.FindChild(Geo_Morph))
     {
         if (out.shapes.empty())
-            out.shapes.assign(shapes.size(), kNoShapes);
+            out.shapes.assign(morphCRCs.size(), kNoShapes);
         morph->data.clear();
         for (const uint32_t word : out.shapes)
             Buffers::Put(morph->data, word, 4);
@@ -1548,7 +1548,7 @@ std::vector<uint8_t> RZModelScene::ToGlb(const RZHierarchy& skeleton) const
         {
             if (part.material != material)
                 continue;
-            hasShapes = hasShapes || part.HasShapes();
+            hasShapes = hasShapes || part.HasMorphs();
             for (const Vertex& vertex : part.vertices)
                 isClear = isClear || (part.hasColors && vertex.color[3] < 1);
         }
@@ -1563,14 +1563,14 @@ std::vector<uint8_t> RZModelScene::ToGlb(const RZHierarchy& skeleton) const
         BUJson list = BUJson::Array();
         for (const Part& part : parts)
             if (part.material == material && !part.triangles.empty())
-                list.Add(WritePart(out, part, shapes.size(), hasShapes));
+                list.Add(WritePart(out, part, morphCRCs.size(), hasShapes));
         if (list.Items().empty())
             continue;
         BUJson mesh = BUJson::Object({{"name", name}, {"primitives", std::move(list)}});
         if (hasShapes)
         {
             BUJson names = BUJson::Array(), weights = BUJson::Array();
-            for (const uint32_t shape : shapes)
+            for (const uint32_t shape : morphCRCs)
             {
                 names.Add(Hex(shape));
                 weights.Add(0);

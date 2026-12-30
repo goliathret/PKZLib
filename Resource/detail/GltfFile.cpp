@@ -9,7 +9,7 @@
 
 namespace pkzlib::gltf
 {
-std::vector<uint8_t> ReadAll(const std::string& path)
+std::vector<uint8_t> ReadFile(const std::string& path)
 {
     std::error_code ignored;
     const auto place = std::filesystem::u8path(path);
@@ -20,7 +20,7 @@ std::vector<uint8_t> ReadAll(const std::string& path)
         throw std::runtime_error("cannot open " + path);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
-void WriteAll(const std::string& path, const void* data, size_t size)
+void WriteFile(const std::string& path, const void* data, size_t size)
 {
     std::ofstream file(std::filesystem::u8path(path), std::ios::binary);
     file.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
@@ -108,28 +108,28 @@ static size_t Optional(const BUJson& from, const char* name, size_t other)
     return value ? size_t(value->AsIndex()) : other;
 }
 
-std::vector<float> GltfFile::Floats(uint32_t index, uint32_t parts) const
+std::vector<float> GltfFile::Floats(uint32_t index, uint32_t componentCount) const
 {
     const BUJson& accessor = Item("accessors", index);
     static const std::map<std::string, uint32_t> sizes = {
         {"SCALAR", 1}, {"VEC2", 2}, {"VEC3", 3}, {"VEC4", 4}, {"MAT4", 16}};
     const auto size = sizes.find(accessor["type"].AsString());
-    if (size == sizes.end() || size->second != parts)
+    if (size == sizes.end() || size->second != componentCount)
         throw std::runtime_error(path + " stores its data in a way that is not supported.");
-    const uint32_t component = accessor["componentType"].AsIndex(), count = accessor["count"].AsIndex();
+    const uint32_t componentType = accessor["componentType"].AsIndex(), count = accessor["count"].AsIndex();
     const BUJson* normalized = accessor.Find("normalized");
-    const bool isPart = normalized && normalized->AsBool();
+    const bool isNormalized = normalized && normalized->AsBool();
     const BUJson* view = accessor.Find("bufferView");
     const BUJson* sparse = accessor.Find("sparse");
     if (!view)
     {
-        empty += size_t(count) * parts;
+        empty += size_t(count) * componentCount;
         if (empty > (size_t(1) << 26))
             throw std::runtime_error(path + " has too much data.");
     }
-    std::vector<float> values = view ? ReadValues(view->AsIndex(), Optional(accessor, "byteOffset", 0), component,
-                                                  count, parts, isPart)
-                                     : std::vector<float>(size_t(count) * parts);
+    std::vector<float> values = view ? ReadValues(view->AsIndex(), Optional(accessor, "byteOffset", 0), componentType,
+                                                  count, componentCount, isNormalized)
+                                     : std::vector<float>(size_t(count) * componentCount);
     if (!sparse)
         return values;
     const uint32_t changed = (*sparse)["count"].AsIndex();
@@ -137,22 +137,22 @@ std::vector<float> GltfFile::Floats(uint32_t index, uint32_t parts) const
     const std::vector<float> indices = ReadValues(places["bufferView"].AsIndex(), Optional(places, "byteOffset", 0),
                                                   places["componentType"].AsIndex(), changed, 1, false);
     const std::vector<float> news = ReadValues(with["bufferView"].AsIndex(), Optional(with, "byteOffset", 0),
-                                               component, changed, parts, isPart);
+                                               componentType, changed, componentCount, isNormalized);
     for (size_t i = 0; i < changed; ++i)
     {
         if (!(indices[i] >= 0 && indices[i] < float(count)))
             throw std::runtime_error(path + " has an index that is too large.");
-        std::copy_n(news.begin() + std::ptrdiff_t(i * parts), parts,
-                    values.begin() + std::ptrdiff_t(size_t(indices[i]) * parts));
+        std::copy_n(news.begin() + std::ptrdiff_t(i * componentCount), componentCount,
+                    values.begin() + std::ptrdiff_t(size_t(indices[i]) * componentCount));
     }
     return values;
 }
 
-std::vector<float> GltfFile::ReadValues(uint32_t viewIndex, size_t offset, uint32_t component, size_t count,
-                                        uint32_t parts, bool isPart) const
+std::vector<float> GltfFile::ReadValues(uint32_t viewIndex, size_t offset, uint32_t componentType, size_t count,
+                                        uint32_t componentCount, bool isNormalized) const
 {
-    const size_t width = component == kInt8 || component == kUint8     ? 1
-                         : component == kInt16 || component == kUint16 ? 2
+    const size_t width = componentType == kInt8 || componentType == kUint8     ? 1
+                         : componentType == kInt16 || componentType == kUint16 ? 2
                                                                        : 4;
     const BUJson& view = Item("bufferViews", viewIndex);
     const uint32_t buffer = view["buffer"].AsIndex();
@@ -160,29 +160,29 @@ std::vector<float> GltfFile::ReadValues(uint32_t viewIndex, size_t offset, uint3
         throw std::runtime_error(path + " has an index that is too large in \"buffers\".");
     const std::vector<uint8_t>& data = buffers[buffer];
     const size_t begin = Optional(view, "byteOffset", 0) + offset;
-    const size_t stride = Optional(view, "byteStride", width * parts);
-    if (count && (begin > data.size() || stride > data.size() || stride < width * parts ||
-                  (count - 1) * uint64_t(stride) + width * parts > data.size() - begin))
+    const size_t stride = Optional(view, "byteStride", width * componentCount);
+    if (count && (begin > data.size() || stride > data.size() || stride < width * componentCount ||
+                  (count - 1) * uint64_t(stride) + width * componentCount > data.size() - begin))
         throw std::runtime_error(path + " is cut off.");
     std::vector<float> values;
-    values.reserve(size_t(count) * parts);
+    values.reserve(size_t(count) * componentCount);
     for (size_t i = 0; i < count; ++i)
     {
-        for (size_t part = 0; part < parts; ++part)
+        for (size_t part = 0; part < componentCount; ++part)
         {
             const uint8_t* at = data.data() + begin + i * stride + part * width;
             uint32_t bits = 0;
             for (size_t k = 0; k < width; ++k)
                 bits |= uint32_t(at[k]) << (8 * k);
             float value = 0;
-            switch (component)
+            switch (componentType)
             {
             case kFloat: std::memcpy(&value, &bits, 4); break;
             case kUint32: value = float(bits); break;
-            case kUint16: value = isPart ? bits / 65535.f : float(bits); break;
-            case kUint8: value = isPart ? bits / 255.f : float(bits); break;
-            case kInt16: value = isPart ? std::max(int16_t(bits) / 32767.f, -1.f) : float(int16_t(bits)); break;
-            case kInt8: value = isPart ? std::max(int8_t(bits) / 127.f, -1.f) : float(int8_t(bits)); break;
+            case kUint16: value = isNormalized ? bits / 65535.f : float(bits); break;
+            case kUint8: value = isNormalized ? bits / 255.f : float(bits); break;
+            case kInt16: value = isNormalized ? std::max(int16_t(bits) / 32767.f, -1.f) : float(int16_t(bits)); break;
+            case kInt8: value = isNormalized ? std::max(int8_t(bits) / 127.f, -1.f) : float(int8_t(bits)); break;
             default: throw std::runtime_error(path + " has an unknown type of numbers.");
             }
             if (!std::isfinite(value))
@@ -227,7 +227,7 @@ void GltfFile::ReadBuffers(std::vector<uint8_t> embedded)
         if (name.find_first_of("/\\:") != std::string::npos)
             throw std::runtime_error(path + " needs a file in another folder: " + name);
         buffers.push_back(
-            ReadAll((std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(name)).u8string()));
+            ReadFile((std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(name)).u8string()));
     }
 }
 

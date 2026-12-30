@@ -27,7 +27,7 @@ namespace pkztool
     {
         const std::string path = paths[0];
         const PKPackage package = OpenPackage(path, littleEndian);
-        auto unused = RZModelPicture::UnusedTextures(package);
+        auto unused = RZModelPicture::FindUnusedTextures(package);
         for (int i = 1; i < count && !unused.empty(); ++i)
         {
             if (paths[i] == path)

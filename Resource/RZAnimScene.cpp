@@ -315,7 +315,7 @@ struct Node
 class SceneFile : public GltfFile
 {
 public:
-    explicit SceneFile(const std::string& path) : GltfFile(ReadAll(path), path) {}
+    explicit SceneFile(const std::string& path) : GltfFile(ReadFile(path), path) {}
 
     std::vector<ANValue> Values(uint32_t index, uint32_t parts, bool isTurn) const
     {
@@ -533,7 +533,7 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
         const BUJson* value = json.Find(name);
         return value ? value->AsIndex() : other;
     };
-    clip.crc = ReadCRC(json.Find("crc") ? text("crc") : clip.clip.name);
+    clip.crc = ParseCRC(json.Find("crc") ? text("crc") : clip.clip.name);
     info.duration = json["duration"].AsFloat();
     info.interval = json["frame"].AsFloat();
     if (!(info.interval > 0) || info.interval > 1 || !(info.duration > 0) || info.duration > kLongest ||
@@ -542,9 +542,9 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
     info.flags = index("flags", 0);
     clip.languageMask = index("languages", 0x1F);
     clip.littleEndian = json.Find("littleEndian") && json["littleEndian"].AsBool();
-    info.hierarchyCRC = ReadCRC(json["skeleton"].AsString());
+    info.hierarchyCRC = ParseCRC(json["skeleton"].AsString());
     if (json.Find("moveBone"))
-        clip.moveBone = ReadCRC(text("moveBone"));
+        clip.moveBone = ParseCRC(text("moveBone"));
 
     const auto items = [&](const char* name)
     {
@@ -555,15 +555,15 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
     {
         RZAnimEdit::Event event;
         event.time = item["time"].AsFloat();
-        event.type = ReadCRC(item["type"].AsString());
+        event.type = ParseCRC(item["type"].AsString());
         event.flags = item.Find("flags") ? item["flags"].AsIndex() : 0;
         event.parameters = ToBytes(item["parameters"].AsString());
         if (event.parameters.size() < 12 || event.parameters.size() % 4)
             throw std::runtime_error("the parameters of an event need whole words, and at least 3");
         if (event.time < 0)
             throw std::runtime_error("an event has a time before the start");
-        if (item.Find("key") && ReadCRC(item["keyIsFor"].AsString()) == Sum(event.parameters))
-            event.key = ReadCRC(item["key"].AsString());
+        if (item.Find("key") && ParseCRC(item["keyIsFor"].AsString()) == Sum(event.parameters))
+            event.key = ParseCRC(item["key"].AsString());
         clip.events.push_back(std::move(event));
     }
     std::stable_sort(clip.events.begin(), clip.events.end(),
@@ -572,13 +572,13 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
     {
         if (item.Items().size() != 2)
             throw std::runtime_error("\"needs\" is wrong");
-        clip.references.push_back({item.Items()[0].AsIndex(), ReadCRC(item.Items()[1].AsString())});
+        clip.references.push_back({item.Items()[0].AsIndex(), ParseCRC(item.Items()[1].AsString())});
     }
     if (const BUJson* morphs = json.Find("morphs"))
     {
         for (const auto& [name, points] : morphs->Members())
         {
-            RZHAnim::MorphTrack track{ReadCRC(name), {}};
+            RZHAnim::MorphTrack track{ParseCRC(name), {}};
             for (const BUJson& point : points.Items())
             {
                 if (point.Items().size() != 4)
@@ -617,7 +617,7 @@ void ReadDescription(const BUJson& json, RZAnimScene& scene)
             throw std::runtime_error("a row of \"restPose\" is wrong");
         RZHierarchy::Bone bone;
         bone.name = cells[0].AsString();
-        bone.crc = ReadCRC(bone.name);
+        bone.crc = ParseCRC(bone.name);
         if (!cells[1].IsNull())
         {
             const auto parent = places.find(cells[1].AsString());
@@ -658,7 +658,7 @@ std::vector<Moved> ReadBones(const BUJson& json, const RZHierarchy& skeleton)
     std::vector<Moved> out;
     for (const auto& [name, channels] : json["bones"].Members())
     {
-        const uint32_t crc = ReadCRC(name);
+        const uint32_t crc = ParseCRC(name);
         const auto bone = std::find_if(skeleton.bones.begin(), skeleton.bones.end(),
                                        [&](const RZHierarchy::Bone& other) { return other.crc == crc; });
         if (bone == skeleton.bones.end())
@@ -726,7 +726,7 @@ void RZAnimScene::Save(const std::string& path) const
             Mirror(t);
         frames.push_back(std::move(pose));
     }
-    const uint32_t input = out.Accessor(times, "SCALAR", 1, kFloat, Writer::kNothing, true);
+    const uint32_t input = out.Accessor(times, "SCALAR", 1, kFloat, Writer::kNoTarget, true);
     BUJson channels = BUJson::Array(), samplers = BUJson::Array();
     for (size_t i = 0; i < map.size(); ++i)
     {
@@ -780,8 +780,8 @@ void RZAnimScene::Save(const std::string& path) const
 
     const std::vector<uint8_t> file = out.Finish(json);
     const std::string description = Describe(*this).Write(true);
-    WriteAll(path, file.data(), file.size());
-    WriteAll(DescriptionPath(path), description.data(), description.size());
+    WriteFile(path, file.data(), file.size());
+    WriteFile(DescriptionPath(path), description.data(), description.size());
 }
 
 RZAnimScene RZAnimScene::Load(const std::string& path)
@@ -791,7 +791,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
     std::vector<Moved> moved;
     try
     {
-        const std::vector<uint8_t> text = ReadAll(descriptionPath);
+        const std::vector<uint8_t> text = ReadFile(descriptionPath);
         const BUJson json = BUJson::Parse(std::string(text.begin(), text.end()));
         ReadDescription(json, scene);
         moved = ReadBones(json, scene.skeleton);
@@ -817,7 +817,7 @@ RZAnimScene RZAnimScene::Load(const std::string& path)
         uint32_t crc = 0;
         try
         {
-            crc = ReadCRC(name);
+            crc = ParseCRC(name);
         }
         catch (const std::exception&)
         {

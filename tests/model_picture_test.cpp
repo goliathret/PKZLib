@@ -56,23 +56,23 @@ namespace
         const auto tall = Quarters(200, 400), wide = Quarters(900, 200);
         for (const auto& size : {std::pair<uint32_t, uint32_t>{256, 128}, {128, 256}, {128, 128}})
         {
-            const auto fill = RZModelPicture::LayOut(tall, size.first, size.second, view, Fit::Fill);
+            const auto fill = RZModelPicture::BuildLayout(tall, size.first, size.second, view, Fit::Fill);
             Check(fill.panels.size() == 1 && fill.texture.width == size.first && fill.texture.height == size.second &&
                       ShowsQuarters(fill, 0.9f, 0.9f) && ShowsQuarters(fill, 0.1f, 0.1f),
                   "Fill turned, mirrored or misplaced the picture");
-            const auto whole = RZModelPicture::LayOut(tall, size.first, size.second, view, Fit::Whole);
+            const auto whole = RZModelPicture::BuildLayout(tall, size.first, size.second, view, Fit::Whole);
             Check(whole.panels.size() == 3 && ShowsQuarters(whole, 0.25f, 0.95f) && !ShowsQuarters(whole, 0.4f, 0.95f),
                   "Whole cut the tall picture or put it in the wrong place");
-            const auto letterbox = RZModelPicture::LayOut(wide, size.first, size.second, view, Fit::Whole);
+            const auto letterbox = RZModelPicture::BuildLayout(wide, size.first, size.second, view, Fit::Whole);
             Check(letterbox.panels.size() == 3 && ShowsQuarters(letterbox, 0.95f, 0.35f) &&
                       !ShowsQuarters(letterbox, 0.95f, 0.6f),
                   "Whole cut the wide picture or put it in the wrong place");
         }
-        Check(Shows(RZModelPicture::LayOut(tall, 256, 128, view, Fit::Fill, 0.f), -0.5f, -0.9f, 255, 0, 0) &&
-                  Shows(RZModelPicture::LayOut(tall, 256, 128, view, Fit::Fill, 1.f), -0.5f, 0.9f, 0, 0, 255),
+        Check(Shows(RZModelPicture::BuildLayout(tall, 256, 128, view, Fit::Fill, 0.f), -0.5f, -0.9f, 255, 0, 0) &&
+                  Shows(RZModelPicture::BuildLayout(tall, 256, 128, view, Fit::Fill, 1.f), -0.5f, 0.9f, 0, 0, 255),
               "Focus did not choose the part to keep");
-        Check(Rejects([&] { RZModelPicture::LayOut(tall, 16, 16, view, Fit::Fill); }) &&
-                  Rejects([&] { RZModelPicture::LayOut({}, 256, 128, view, Fit::Fill); }),
+        Check(Rejects([&] { RZModelPicture::BuildLayout(tall, 16, 16, view, Fit::Fill); }) &&
+                  Rejects([&] { RZModelPicture::BuildLayout({}, 256, 128, view, Fit::Fill); }),
               "A useless texture or picture was accepted");
         std::puts("PASS: fill and whole layouts, orientation, focus and limits");
     }
@@ -84,9 +84,9 @@ namespace
             auto package = Fixture();
             const auto before = package.Serialize();
             const auto model = Find(package, "Backdrop"), spare = Find(package, "Spare");
-            const auto donors = RZModelPicture::Donors(package, model);
+            const auto donors = RZModelPicture::FindDonors(package, model);
             Check(donors.size() == 1 && donors[0].modelName == "Slot", "The picture material was not found");
-            const auto unused = RZModelPicture::UnusedTextures(package);
+            const auto unused = RZModelPicture::FindUnusedTextures(package);
             Check(unused.size() == 1 && unused[0].GetName() == "Spare", "A used texture was offered or a free one missed");
 
             RZModelPicture::Options options;

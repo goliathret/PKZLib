@@ -58,13 +58,13 @@ public:
     static View FlatBoard(const PKPackage& package, const CMChunkResourceHeader& model);
     static View DefaultView(const PKPackage& package, const CMChunkResourceHeader& model);
 
-    static Layout LayOut(const BUImage::Image& picture, uint32_t width, uint32_t height, const View& view, Fit fit,
+    static Layout BuildLayout(const BUImage::Image& picture, uint32_t width, uint32_t height, const View& view, Fit fit,
                          float focus = 0.5f);
 
-    static std::vector<Donor> Donors(const PKPackage& package, const CMChunkResourceHeader& model, size_t material = 0);
+    static std::vector<Donor> FindDonors(const PKPackage& package, const CMChunkResourceHeader& model, size_t material = 0);
     static std::unordered_set<uint32_t> FindReferences(const PKPackage& package,
                                                        const std::unordered_set<uint32_t>& crcs);
-    static std::vector<CMChunkResourceHeader> UnusedTextures(const PKPackage& package);
+    static std::vector<CMChunkResourceHeader> FindUnusedTextures(const PKPackage& package);
 
     static void Apply(PKPackage& package, const CMChunkResourceHeader& model, const CMChunkResourceHeader& texture,
                       const BUImage::Image& picture, const Options& options);
