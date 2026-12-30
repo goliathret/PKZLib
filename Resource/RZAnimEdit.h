@@ -80,10 +80,14 @@ public:
     CMChunk BuildResource(uint64_t dataOffset) const;
     CMChunk BuildPostLoad(uint64_t dataOffset) const;
     CMChunk BuildKeyframes() const;
+    // Both halves as one chunk for insert() into Gen_HAnimLibrary, see PKChunkBuilders::Link.
+    CMChunk Build() const;
+    // The cue of the same name to play it by, for Gen_AnimCueLibrary.
+    CMChunk BuildCue() const;
 
     // A package with these animations, each with a cue of the same name to play it by.
     static PKPackage BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_t packageId);
-    // CRC of the cue that BuildPackage makes for this clip.
+    // CRC of the cue that BuildCue makes for this clip.
     uint32_t CueCRC() const;
 
 private:

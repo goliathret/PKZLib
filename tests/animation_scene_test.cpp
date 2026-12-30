@@ -62,6 +62,32 @@ template <class Function> bool Rejects(Function function)
     return false;
 }
 
+// A skeleton that was built is the same when it is read again.
+void TestSkeleton(const RZHierarchy& skeleton)
+{
+    const RZHierarchy again = RZHierarchy::Load(skeleton.Build(), false);
+    Check(again.name == skeleton.name && again.crc == skeleton.crc && again.centerBone == skeleton.centerBone &&
+              again.bones.size() == skeleton.bones.size(),
+          "The skeleton is another one.");
+    std::vector<CMTransforms> bind;
+    for (const RZHierarchy::Bone& bone : again.bones)
+        bind.push_back(bone.bind);
+    const std::vector<BUMatrix> world = again.WorldPose(bind);
+    for (size_t i = 0; i < world.size(); ++i)
+    {
+        const RZHierarchy::Bone &a = skeleton.bones[i], &b = again.bones[i];
+        Check(a.name == b.name && a.crc == b.crc && a.parent == b.parent && IsSameTurn(a.bind.rotation, b.bind.rotation),
+              "A bone is another one.");
+        const BUMatrix one = world[i] * b.inverseBind;
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row)
+                Check(Near(one.m[column][row], column == row), "The rest pose does not fit.");
+    }
+    RZHierarchy unnamed = skeleton;
+    unnamed.name.clear();
+    Check(Rejects([&] { unnamed.Build(); }), "A skeleton without a name was accepted.");
+}
+
 // A folder for this run, which goes away again.
 struct Folder
 {
@@ -464,6 +490,9 @@ int main()
             for (const bool isTurned : {false, true})
                 OtherProgram(folder, hasOwnFile, isTurned);
         HalfTurn();
+        RZHierarchy rig = Rig();
+        rig.name = "Rig[Hi]";
+        TestSkeleton(rig);
         Damaged(folder);
         std::puts("Animation scene tests passed");
         return 0;

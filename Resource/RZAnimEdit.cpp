@@ -1207,6 +1207,32 @@ CMChunk RZAnimEdit::BuildResource(uint64_t dataOffset) const
     return out;
 }
 
+CMChunk RZAnimEdit::Build() const
+{
+    return PKChunkBuilders::Join(BuildResource(0), BuildPostLoad(0));
+}
+
+CMChunk RZAnimEdit::BuildCue() const
+{
+    CMChunk cue = CMChunk::Container(GenSub_Resource, 1);
+    cue.AddChild(CMChunkResourceHeader::Build(CueCRC(), kCMResourceType_AnimCue, languageMask, 0, 0, 0xFFFFFFFFu,
+                                              clip.name, littleEndian));
+    CMChunk needed = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
+    needed.isLittleEndian = littleEndian;
+    needed.Append<uint32_t>(kCMResourceType_HAnim);
+    needed.Append<uint32_t>(crc);
+    cue.AddChild(std::move(needed));
+    CMChunk entries = CMChunk::Leaf(Anim_Cue, 3, {});
+    entries.isLittleEndian = littleEndian;
+    entries.Append<uint32_t>(1);
+    entries.Append<uint32_t>(crc);
+    entries.Append<uint32_t>(1); // an animation, not a tree
+    entries.Append<float>(1.f);
+    entries.Append<uint32_t>(0);
+    cue.AddChild(std::move(entries));
+    return cue;
+}
+
 PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_t packageId)
 {
     if (clips.empty())
@@ -1237,23 +1263,7 @@ PKPackage RZAnimEdit::BuildPackage(const std::vector<RZAnimEdit>& clips, uint32_
                 throw std::runtime_error("The animations have different orders of bytes.");
             animations.AddChild(edit.BuildResource(offsets[i]));
             posts.push_back(edit.BuildPostLoad(offsets[i]));
-            CMChunk cue = CMChunk::Container(GenSub_Resource, 1);
-            cue.AddChild(CMChunkResourceHeader::Build(edit.CueCRC(), kCMResourceType_AnimCue, edit.languageMask, 0, 0,
-                                                      0xFFFFFFFFu, edit.clip.name, little));
-            CMChunk references = CMChunk::Leaf(GenSub_RefResourceArray, 1, {});
-            references.isLittleEndian = little;
-            references.Append<uint32_t>(kCMResourceType_HAnim);
-            references.Append<uint32_t>(edit.crc);
-            cue.AddChild(std::move(references));
-            CMChunk entries = CMChunk::Leaf(Anim_Cue, 3, {});
-            entries.isLittleEndian = little;
-            entries.Append<uint32_t>(1);
-            entries.Append<uint32_t>(edit.crc);
-            entries.Append<uint32_t>(1); // an animation, not a tree
-            entries.Append<float>(1.f);
-            entries.Append<uint32_t>(0);
-            cue.AddChild(std::move(entries));
-            cues.AddChild(std::move(cue));
+            cues.AddChild(edit.BuildCue());
         }
         root.AddChild(std::move(animations));
         root.AddChild(std::move(cues));
