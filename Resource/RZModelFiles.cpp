@@ -83,6 +83,10 @@ CMChunk& RequireChild(CMChunk& chunk, uint32_t id, const std::string& what)
         throw std::runtime_error(what + " is damaged: a part of it is not there");
     return *child;
 }
+CMChunk& MeshBuffers(CMChunk& model, const std::string& name)
+{
+    return RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+}
 CMChunkResourceHeader HeaderOf(const CMChunk& resource)
 {
     const CMChunk* header = resource.FindChild(GenSub_ResourceHeader);
@@ -120,7 +124,7 @@ void ReadMesh(CMChunk& model, const std::string& name, const fs::path& path, con
               RZModelFiles::Report& report)
 {
     CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
-    CMChunk& buffers = RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    CMChunk& buffers = MeshBuffers(model, name);
     const std::vector<uint8_t> file = ReadFile(path.u8string());
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const std::vector<uint8_t> untouched = original.ToGlb(skeleton);
@@ -140,8 +144,7 @@ void AddModel(Files& files, CMChunk model, const RZHierarchy& skeleton, const fs
 {
     const std::string name = HeaderOf(model).GetName();
     CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
-    const RZModelScene scene =
-        RZModelScene::FromModel(geometry, RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name));
+    const RZModelScene scene = RZModelScene::FromModel(geometry, MeshBuffers(model, name));
     CheckOwner(folder / kModel, model);
     const size_t first = files.size();
     files.emplace_back(folder / kModel, std::vector<uint8_t>());
@@ -378,7 +381,7 @@ std::vector<uint8_t> RZModelFiles::ExportMesh(const CMChunk& model, const RZHier
 {
     CMChunk copy = model;
     const std::string name = HeaderOf(copy).GetName();
-    CMChunk& buffers = RequireChild(RequireChild(copy, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    CMChunk& buffers = MeshBuffers(copy, name);
     return RZModelScene::FromModel(RequireChild(copy, Geo_Geometry, name), buffers).ToGlb(skeleton);
 }
 
@@ -387,7 +390,7 @@ std::vector<std::string> RZModelFiles::ImportMesh(CMChunk& model, const std::vec
 {
     const std::string name = HeaderOf(model).GetName();
     CMChunk& geometry = RequireChild(model, Geo_Geometry, name);
-    CMChunk& buffers = RequireChild(RequireChild(model, Gen_PostLoadData, name), Geo_GeomLOD, name);
+    CMChunk& buffers = MeshBuffers(model, name);
     const RZModelScene original = RZModelScene::FromModel(geometry, buffers);
     const RZModelScene scene = RZModelScene::FromGlb(glb, path, skeleton, original);
     std::vector<std::string> notes = scene.notes;
