@@ -101,26 +101,11 @@ public:
 
     uint32_t GetMaskedID() const { return id & kIdMask; }
     CMChunkTypes GetIDToEnum() const { return static_cast<CMChunkTypes>(GetMaskedID()); }
-    uint32_t GetID() const { return id; }
     uint32_t GetVersion() const { return version; }
     uint64_t GetLength() const { return length; }
     bool GetHasChildren() const { return hasChildren != 0; }
     bool HasWideLength() const { return lengthFieldSize == 8; }
     uint32_t HeaderSize() const { return 8u + lengthFieldSize; }
-
-    std::vector<CMChunk> FindInChildren(uint32_t searchID) const
-    {
-        const uint32_t mask = searchID & kIdMask;
-        std::vector<CMChunk> found;
-        for (const auto& child : children)
-            if (child.GetMaskedID() == mask)
-                found.push_back(child);
-        return found;
-    }
-    std::vector<CMChunk> FindInChildren(CMChunkTypes searchType) const
-    {
-        return FindInChildren(static_cast<uint32_t>(searchType));
-    }
 
     std::vector<CMChunk*> FindChildren(uint32_t searchID)
     {
@@ -185,8 +170,6 @@ public:
             child.ForEachDescendant(visit);
         }
     }
-
-    const std::vector<CMChunk>& GetChildren() const { return children; }
 
     void SetData(const std::vector<uint8_t>& newData)
     {
