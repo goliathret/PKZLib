@@ -102,17 +102,17 @@ CMChunkMaterialInfo::VertexDeclaration CMChunkMaterialInfo::BuildPCDeclaration(u
     if (format & 2)
         add(V::kFormat_32_32_32_FLOAT, V::kUsageNormal);
     if (format & 4)
-        add(V::kFormat_32_32_32_32_FLOAT, 6);
+        add(V::kFormat_32_32_32_32_FLOAT, V::kUsageTangent);
     if (format & 8)
-        add(V::kFormat_32_32_32_FLOAT, 7);
+        add(V::kFormat_32_32_32_FLOAT, V::kUsageBinormal);
     if (format & 16)
-        add(6, 10);
+        add(V::kFormat_8_8_8_8, V::kUsageColor);
     for (uint8_t i = 0; i < ((format >> 5) & 15); ++i)
         add((format & 0x200) ? V::kFormat_16_16_FLOAT : V::kFormat_32_32_FLOAT, V::kUsageTexCoord, i);
     if (format & 0x1000)
     {
-        add(6, 2);
-        add(packedSkin ? 6 : V::kFormat_32_32_32_32_FLOAT, 1);
+        add(V::kFormat_8_8_8_8, V::kUsageBlendIndices);
+        add(packedSkin ? V::kFormat_8_8_8_8 : V::kFormat_32_32_32_32_FLOAT, V::kUsageBlendWeight);
     }
     return declaration;
 }

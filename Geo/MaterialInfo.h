@@ -131,12 +131,18 @@ public:
         enum Usage : uint8_t
         {
             kUsagePosition = 0,
+            kUsageBlendWeight = 1,
+            kUsageBlendIndices = 2,
             kUsageNormal = 3,
             kUsageTexCoord = 5,
+            kUsageTangent = 6,
+            kUsageBinormal = 7,
+            kUsageColor = 10,
         };
 
         enum Format : uint32_t
         {
+            kFormat_8_8_8_8 = 6,
             kFormat_10_11_11 = 16,
             kFormat_16_16 = 25,
             kFormat_16_16_FLOAT = 31,
