@@ -161,9 +161,7 @@ public:
         }
         if (HasPostLoadCRC(target))
         {
-            uint32_t crc = 0;
-            for (const CMChunk* indices : target.indexLists)
-                crc = BUCRC().GenerateRaw(indices->data.data(), indices->data.size()) ^ (crc << 1 | crc >> 31);
+            const uint32_t crc = IndexListsCRC(target);
             SetPostLoadCRC(target, crc == hidden.postLoadCRC ? crc ^ 1 : crc);
         }
         return hidden;
@@ -208,20 +206,10 @@ public:
         if (meshChunks.empty())
             throw std::runtime_error("RZGeometry: LOD has no mesh descriptors for " + header.GetName());
         write(descriptors, *vertexList, *indexList, meshChunks);
-        for (size_t lod = 1; lod < target.lods.size(); ++lod)
-        {
-            auto* indices = target.lods[lod].second->FindChild(GenSub_IndexList);
-            if (indices)
-                std::fill(indices->data.begin(), indices->data.end(), uint8_t(0));
-        }
+        for (size_t lod = 1; lod < target.indexLists.size(); ++lod)
+            std::fill(target.indexLists[lod]->data.begin(), target.indexLists[lod]->data.end(), uint8_t(0));
         if (HasPostLoadCRC(target))
-        {
-            uint32_t crc = 0;
-            for (const CMChunk* indices : target.indexLists)
-                if (indices)
-                    crc = BUCRC().GenerateRaw(indices->data.data(), indices->data.size()) ^ (crc << 1 | crc >> 31);
-            SetPostLoadCRC(target, crc);
-        }
+            SetPostLoadCRC(target, IndexListsCRC(target));
     }
 
 private:
@@ -376,6 +364,14 @@ private:
     {
         const CMChunkResourceHeader header(*target.libraryHeader);
         return !(header.isLittleEndian && header.version <= 3 && header.GetPostLoadDataCRC() == 0);
+    }
+
+    static uint32_t IndexListsCRC(const EditTarget& target)
+    {
+        uint32_t crc = 0;
+        for (const CMChunk* indices : target.indexLists)
+            crc = BUCRC().GenerateRaw(indices->data.data(), indices->data.size()) ^ (crc << 1 | crc >> 31);
+        return crc;
     }
 
     static void SetPostLoadCRC(const EditTarget& target, uint32_t crc)
