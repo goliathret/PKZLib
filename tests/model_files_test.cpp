@@ -606,8 +606,8 @@ void Folders()
     const RZTexture skin = RZTexture::FromDds("Skin", PictureOf(64, 40, 4));
     const Resource picture{skin.BuildLibraryResource(0), skin.BuildPostLoadData(0)};
     Fixture model = Model(skin.nameCRC);
-    Library textures{Gen_TextureLibrary, 2, {picture}}, bones{Gen_HierarchyLibrary, 3, {Bones(skeleton)}};
-    Library models{Gen_GeometryLibrary, 3, {MakeResource(kModelType, "Hero[Hi]", model.geometry, model.buffers)}};
+    Library textures{Gen_TextureLibrary, {picture}}, bones{Gen_HierarchyLibrary, {Bones(skeleton)}};
+    Library models{Gen_GeometryLibrary, {MakeResource(kModelType, "Hero[Hi]", model.geometry, model.buffers)}};
     const PKPackage game = Reload(BuildPackage(5, "Game", {textures, models, bones}));
 
     const RZModelFiles::Report report = RZModelFiles::Rip(game, "Rig", {"Hero"}, folder);
@@ -696,7 +696,7 @@ void Folders()
     Check(wrong("Rig", "Hero[Hi]").find("twice") != std::string::npos, "a model is there twice");
     Check(!fs::exists(root / "none"), "a failed rip leaves files behind");
     const PKPackage other = Reload(BuildPackage(5, "Other", {textures, bones,
-        {Gen_GeometryLibrary, 3, {MakeResource(kModelType, "Hero[Lo]", model.geometry, model.buffers)}}}));
+        {Gen_GeometryLibrary, {MakeResource(kModelType, "Hero[Lo]", model.geometry, model.buffers)}}}));
     Check(ErrorOf([&] { RZModelFiles::Rip(other, "Rig", {"Hero[Lo]"}, folder); }).find("Hero[Lo]") != std::string::npos,
           "the file of another model is taken for this one");
     fs::remove_all(root);

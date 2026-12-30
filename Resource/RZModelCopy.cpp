@@ -16,12 +16,11 @@ constexpr size_t kSubModelSize = 80, kSubModelCRC = 64;
 struct LibraryType
 {
     uint32_t type, id;
-    uint16_t version;
 };
 constexpr LibraryType kLibraries[] = {
-    {kCMResourceType_Texture, Gen_TextureLibrary, 2},
-    {kCMResourceType_Geometry, Gen_GeometryLibrary, 3},
-    {kCMResourceType_Hierarchy, Gen_HierarchyLibrary, 3},
+    {kCMResourceType_Texture, Gen_TextureLibrary},
+    {kCMResourceType_Geometry, Gen_GeometryLibrary},
+    {kCMResourceType_Hierarchy, Gen_HierarchyLibrary},
 };
 
 using Key = std::pair<uint32_t, uint32_t>;
@@ -221,7 +220,7 @@ RZModelCopy::Result RZModelCopy::Copy(const PKPackage& source, uint32_t crc, con
     std::vector<Library> libraries;
     for (const LibraryType& entry : kLibraries)
     {
-        Library& library = libraries.emplace_back(Library{entry.id, entry.version, {}});
+        Library& library = libraries.emplace_back(Library{entry.id, {}});
         for (const CMChunk* record : taken[entry.type])
         {
             const CMChunkResourceHeader header(*record->FindChild(GenSub_ResourceHeader));

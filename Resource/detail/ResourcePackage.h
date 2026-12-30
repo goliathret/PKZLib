@@ -15,7 +15,6 @@ struct Resource
 struct Library
 {
     uint32_t id = 0;
-    uint16_t version = 0;
     std::vector<Resource> resources;
 };
 
