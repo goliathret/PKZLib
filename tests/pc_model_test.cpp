@@ -1,18 +1,12 @@
 #include "../Resource/RZGeometrySkin.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
 
+using namespace TestHelpers;
+
 namespace
 {
-    void Check(bool value, const char* message)
-    {
-        if (!value) throw std::runtime_error(message);
-    }
-    template<class Function> bool Rejects(Function function)
-    {
-        try { function(); } catch (const std::exception&) { return true; }
-        return false;
-    }
     void Put32(CMChunk& chunk, size_t at, uint32_t value)
     {
         for (size_t i = 0; i < 4; ++i)

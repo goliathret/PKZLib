@@ -7,6 +7,7 @@
 #include "../Resource/detail/GltfFile.h"
 #include "../Resource/detail/ResourcePackage.h"
 #include "../Resource/detail/TriangleStrips.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -14,6 +15,7 @@
 #include <set>
 
 namespace fs = std::filesystem;
+using namespace TestHelpers;
 using namespace pkzlib::package_detail;
 
 namespace
@@ -23,11 +25,6 @@ constexpr uint32_t kShapes[] = {0x6F7427CD, 0xBB351812};
 constexpr size_t kBones = 100;
 constexpr uint32_t kNormalAndTangent = 0x6;
 
-void Check(bool value, const std::string& message)
-{
-    if (!value)
-        throw std::runtime_error(message);
-}
 std::string ErrorOf(const std::function<void()>& function)
 {
     try
@@ -551,19 +548,10 @@ std::vector<uint8_t> PictureOf(uint32_t size, uint8_t shade, uint32_t levels)
     return RZTexture::FromImage("Skin", image, BUDds::kDXT1, levels).ToDds();
 }
 
-std::vector<uint8_t> Written(const CMChunk& chunk)
-{
-    std::vector<uint8_t> bytes;
-    chunk.Write(bytes, false);
-    return bytes;
-}
-
-std::vector<uint8_t> BytesOf(const PKPackage& package) { return package.Serialize(); }
-
 PKPackage Reload(const PKPackage& package)
 {
     PKPackage copy;
-    copy.ReadFromMemoryAutoEndian(BytesOf(package));
+    copy.ReadFromMemoryAutoEndian(package.Serialize());
     return copy;
 }
 

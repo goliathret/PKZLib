@@ -1,31 +1,17 @@
 #include "../Resource/RZHAnim.h"
 #include "../Resource/RZGeometrySkin.h"
+#include "test_helpers.h"
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
+using namespace TestHelpers;
+
 namespace
 {
-void Check(bool condition, const char* message)
-{
-    if (!condition)
-        throw std::runtime_error(message);
-}
 bool Near(float a, float b)
 {
     return std::abs(a - b) < .002f;
-}
-template <class Function> bool Rejects(Function function)
-{
-    try
-    {
-        function();
-    }
-    catch (const std::exception&)
-    {
-        return true;
-    }
-    return false;
 }
 void Put32(CMChunk& c, size_t at, uint32_t value)
 {

@@ -1,12 +1,11 @@
 #include "../Resource/RZAudioSample.h"
+#include "test_helpers.h"
 #include <cstdio>
+
+using namespace TestHelpers;
 
 namespace
 {
-    void Check(bool value, const char* message)
-    {
-        if (!value) throw std::runtime_error(message);
-    }
     void Put16(CMChunk& c, size_t at, uint16_t value)
     {
         c.data.at(at) = uint8_t(value);

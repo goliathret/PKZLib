@@ -1,12 +1,15 @@
 #include "GameObj/GOTrigger.h"
 #include "BaseUtils/BUCRC.h"
 #include "Package/PKPackageBuilder.h"
+#include "test_helpers.h"
 
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <utility>
+
+using TestHelpers::Written;
 
 static void Check(bool value)
 {
@@ -31,13 +34,6 @@ static CMChunk Resource(const std::string& name, std::vector<uint8_t> data)
     resource.insert(CMChunk::Container(Gen_PostLoadData, 1)).insert(header);
     resource.last().insert(CMChunk::Leaf(Texture_Data, 7, std::move(data)));
     return resource;
-}
-
-static std::vector<uint8_t> Written(const CMChunk& chunk)
-{
-    std::vector<uint8_t> bytes;
-    chunk.Write(bytes, false);
-    return bytes;
 }
 
 static void Scripts()

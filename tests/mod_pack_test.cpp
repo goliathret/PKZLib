@@ -1,14 +1,11 @@
 #include "mod_pack_fixture.h"
+#include "test_helpers.h"
 #include <cstdio>
+
+using namespace TestHelpers;
 
 namespace
 {
-    void Check(bool ok, const char* message)
-    {
-        if (!ok)
-            throw std::runtime_error(message);
-    }
-
     void ReadTests()
     {
         const ModPackFixture::Files files = {

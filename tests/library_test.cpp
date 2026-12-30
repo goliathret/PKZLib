@@ -1,6 +1,7 @@
 #include "BaseUtils/BUPng.h"
 #include "Resource/RZBinaryData.h"
 #include "Resource/RZTexture.h"
+#include "test_helpers.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -9,6 +10,8 @@
 
 using namespace PKChunkBuilders;
 namespace fs = std::filesystem;
+
+using TestHelpers::Written;
 
 static void Check(bool value, const std::string& what)
 {
@@ -202,13 +205,6 @@ static void Preloaded()
     const CMChunk& found = Library(read, Gen_TextureLibrary);
     Check(GetPreloaded(found) == std::vector<uint32_t>{BUCRC().Generate("One"), BUCRC().Generate("Three")}, "the list");
     Check(found.last().GetMaskedID() == GenSub_LibPreloadList && found.children.size() == 5, "the place of the list");
-}
-
-static std::vector<uint8_t> Written(const CMChunk& chunk)
-{
-    std::vector<uint8_t> bytes;
-    chunk.Write(bytes, false);
-    return bytes;
 }
 
 static void Swapped()

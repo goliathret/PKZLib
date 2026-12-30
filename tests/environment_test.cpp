@@ -1,29 +1,13 @@
 #include "../Resource/RZEnvironment.h"
 #include "../Resource/RZTexture.h"
 #include "../Resource/TextureUsage.h"
+#include "test_helpers.h"
 #include <cstdio>
+
+using namespace TestHelpers;
 
 namespace
 {
-    void Check(bool condition, const char* message)
-    {
-        if (!condition)
-            throw std::runtime_error(message);
-    }
-
-    template <class Function> bool Rejects(Function function)
-    {
-        try
-        {
-            function();
-        }
-        catch (const std::exception&)
-        {
-            return true;
-        }
-        return false;
-    }
-
     void Put32(CMChunk& chunk, size_t offset, uint32_t value)
     {
         for (int i = 0; i < 4; ++i)
