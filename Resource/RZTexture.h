@@ -144,16 +144,6 @@ public:
         return found;
     }
 
-    static const CMChunk* FindRootAtOffset(const PKPackage& pkg, uint64_t fileOffset)
-    {
-        return pkg.FindRootAtOffset(fileOffset);
-    }
-
-    static CMChunk* FindRootAtOffset(PKPackage& pkg, uint64_t fileOffset)
-    {
-        return pkg.FindRootAtOffset(fileOffset);
-    }
-
     uint32_t PreviewWidth() const { return desc.PreviewWidth(); }
     std::vector<uint8_t> DecodeLevel0() const;
     std::vector<uint8_t> ToDds() const;
@@ -239,14 +229,6 @@ public:
         const uint32_t crc = BUCRC().GenerateRaw(textureData.data(), textureData.size());
         return littleEndian ? crc
                             : (crc >> 24) | ((crc >> 8) & 0xFF00u) | ((crc << 8) & 0xFF0000u) | (crc << 24);
-    }
-
-    static uint64_t RootChunkOffset(const PKPackage& pkg, size_t rootIndex)
-    {
-        uint64_t off = 0;
-        for (size_t i = 0; i < rootIndex && i < pkg.rootChunks.size(); ++i)
-            off += pkg.rootChunks[i].SerializedSize();
-        return off;
     }
 
 private:

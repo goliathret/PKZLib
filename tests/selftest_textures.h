@@ -171,7 +171,7 @@ namespace selftest
             PKPackage back;
             back.ReadFromMemory(pkg.Serialize());
             const CMChunkResourceHeader h = RZTexture::Headers(back)[0];
-            const CMChunk* post = RZTexture::FindRootAtOffset(back, h.GetDataOffset());
+            const CMChunk* post = back.FindRootAtOffset(h.GetDataOffset());
             const uint32_t crc = RZTexture::PostLoadCRC(post->FindChild(Texture_Data)->data, false);
             Check(back.GetPackageSize() == size && RZTexture::Load(back, h).DecodeLevel0() == after,
                   "a re-encoded texture is stored in place");
