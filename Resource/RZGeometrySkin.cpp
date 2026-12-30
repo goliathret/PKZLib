@@ -154,7 +154,7 @@ RZGeometrySkin RZGeometrySkin::Load(const PKPackage& package, const CMChunkResou
                     throw std::runtime_error("Skin palette has no hierarchy bone mapping.");
                 bone = skinToBone[bone];
             }
-            if (bone >= 512)
+            if (bone >= RZHierarchy::kMaxBones)
                 throw std::runtime_error("Skin palette bone exceeds the supported hierarchy size.");
             result.requiredBoneCount = std::max(result.requiredBoneCount, bone + 1);
             palette.push_back(bone);

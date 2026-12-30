@@ -15,6 +15,8 @@ public:
         BUMatrix localBind, inverseBind;
     };
 
+    static constexpr size_t kMaxBones = 512;
+
     std::string name;
     uint32_t crc = 0;
     std::vector<Bone> bones;

@@ -34,7 +34,7 @@ RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
     }
     else
         r.Skip(bones->version == 11 ? 12 : 4);
-    if (!count || count > 512)
+    if (!count || count > kMaxBones)
         throw std::runtime_error("Invalid hierarchy bone count.");
     r.Require(count * (8 + 148));
     result.bones.resize(count);
@@ -105,7 +105,7 @@ RZHierarchy RZHierarchy::Load(const PKPackage& package, const CMChunkResourceHea
 
 CMChunk RZHierarchy::Build() const
 {
-    if (bones.empty() || bones.size() > 512 || name.empty() || name.size() >= CMChunkResourceHeader::kNameSize)
+    if (bones.empty() || bones.size() > kMaxBones || name.empty() || name.size() >= CMChunkResourceHeader::kNameSize)
         throw std::runtime_error("A skeleton needs a name of up to 63 letters, and 1 to 512 bones.");
     std::vector<CMTransforms> bind;
     for (const Bone& bone : bones)
