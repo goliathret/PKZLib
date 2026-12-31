@@ -38,12 +38,12 @@ RZHierarchy RZHierarchy::Load(const CMChunk& resource, bool little)
         throw std::runtime_error("Invalid hierarchy bone count.");
     r.Require(count * (8 + 148));
     result.bones.resize(count);
-    std::unordered_set<uint32_t> hashes, indices;
+    std::unordered_set<uint32_t> indices;
     for (size_t i = 0; i < count; ++i)
     {
         const uint32_t hash = r.U32(), index = r.U32();
-        if (index >= count || !hashes.insert(hash).second || !indices.insert(index).second)
-            throw std::runtime_error("Invalid or ambiguous hierarchy bone CRC table.");
+        if (index >= count || !indices.insert(index).second)
+            throw std::runtime_error("Invalid hierarchy bone CRC table.");
         result.bones[index].crc = hash;
     }
     for (size_t i = 0; i < count; ++i)
