@@ -72,6 +72,7 @@ target_link_libraries(pkzlib_animation PRIVATE zlibstatic)
 
 add_library(pkzlib_resources STATIC
     Resource/Audio/PC.cpp
+    Resource/Audio/Streams.cpp
     Resource/Audio/Wwise.cpp
     Geo/MaterialInfo.cpp
     Resource/RZEffects.cpp
