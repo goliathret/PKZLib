@@ -1,10 +1,12 @@
 #include "RZEffects.h"
 #include "detail/AnimationReader.h"
+#include "../Formats/TASM/PC.h"
 #include "../Formats/TASM2/Xbox360.h"
 #include <algorithm>
 
 using pkzlib::animation_detail::Reader;
 using PKZFormat::TASM2::Xbox360::EffectsLayout;
+using PCEffectsLayout = PKZFormat::TASM::PC::EffectsLayout;
 
 namespace
 {
@@ -34,15 +36,18 @@ std::array<float, N> Blend(const std::array<float, N>& left, const std::array<fl
 
 bool RZParticle::Matches(const CMChunk& chunk)
 {
-    return chunk.GetMaskedID() == Particle_Resource && chunk.version == EffectsLayout::kParticleVersion &&
-           chunk.HasWideLength() && !chunk.isLittleEndian;
+    if (chunk.GetMaskedID() != Particle_Resource)
+        return false;
+    return chunk.isLittleEndian ? chunk.version == PCEffectsLayout::kParticleVersion
+                                : chunk.version == EffectsLayout::kParticleVersion && chunk.HasWideLength();
 }
 
 RZParticle RZParticle::Load(const CMChunk& chunk)
 {
-    if (!Matches(chunk) || chunk.data.size() < EffectsLayout::kParticleSize)
-        throw std::runtime_error("Unsupported Xbox 360 particle layout.");
-    Reader reader(chunk.data, false);
+    const size_t size = chunk.isLittleEndian ? PCEffectsLayout::kParticleSize : EffectsLayout::kParticleSize;
+    if (!Matches(chunk) || chunk.data.size() < size)
+        throw std::runtime_error("Unsupported particle layout.");
+    Reader reader(chunk.data, chunk.isLittleEndian);
     RZParticle particle{};
     particle.flags = reader.U32();
     particle.textureCRC = reader.U32();
@@ -61,7 +66,7 @@ RZParticle RZParticle::Load(const CMChunk& chunk)
     reader.Skip(4);
     for (auto& key : particle.keys)
         key.rotation = reader.F32();
-    reader.at = EffectsLayout::kParticleSize;
+    reader.at = size;
     const uint32_t storedFrames = particle.frameCount ? reader.U32() : 0;
     if (storedFrames != (reader.limit - reader.at) / EffectsLayout::kParticleFrameSize ||
         (reader.limit - reader.at) % EffectsLayout::kParticleFrameSize)
