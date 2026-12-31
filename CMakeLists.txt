@@ -84,7 +84,7 @@ add_library(pkzlib_resources STATIC
     Resource/RZParamGraph.cpp
     Resource/ResourceLookup.cpp
     Resource/TextureUsage.cpp)
-target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(pkzlib_resources PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PKZLIB_TEXTURES}/stb")
 target_compile_features(pkzlib_resources PUBLIC cxx_std_17)
 target_link_libraries(pkzlib_resources PRIVATE zlibstatic pkzlib_textures)
 target_link_libraries(pkzlib_animation PRIVATE pkzlib_resources)
@@ -186,6 +186,10 @@ if(PKZLIB_BUILD_TESTS)
     add_executable(pkzlib_pc_audio_test tests/pc_audio_test.cpp)
     target_link_libraries(pkzlib_pc_audio_test PRIVATE pkzlib)
     add_test(NAME pkzlib_pc_audio COMMAND pkzlib_pc_audio_test)
+
+    add_executable(pkzlib_pc_wwise_test tests/pc_wwise_test.cpp)
+    target_link_libraries(pkzlib_pc_wwise_test PRIVATE pkzlib)
+    add_test(NAME pkzlib_pc_wwise COMMAND pkzlib_pc_wwise_test)
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
