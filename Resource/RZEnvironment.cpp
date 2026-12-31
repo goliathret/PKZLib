@@ -1,8 +1,11 @@
 #include "RZEnvironment.h"
+#include "../Formats/TASM/PC.h"
 #include <unordered_map>
 
 namespace
 {
+    using PCWorld = PKZFormat::TASM::PC::WorldLayout;
+
     uint32_t Word(const CMChunk& chunk, size_t offset)
     {
         return chunk.Read<uint32_t>(offset);
@@ -18,12 +21,27 @@ namespace
         const auto* array = render.FindChild(arrayID);
         return array ? array->FindChildren(dataID) : std::vector<const CMChunk*>{};
     }
+
+    RZEnvironment::Primitive ReadPCPrimitive(const CMChunk& chunk, size_t offset, size_t buffers)
+    {
+        RZEnvironment::Primitive primitive;
+        primitive.indexCount = Word(chunk, offset);
+        primitive.vertexCount = Word(chunk, offset + 4);
+        primitive.material = Short(chunk, offset + 8);
+        primitive.stride = chunk.data[offset + 10];
+        primitive.vertexFormat = Word(chunk, offset + 12);
+        primitive.vertexOffset = Word(chunk, offset + 16);
+        primitive.indexOffset = Word(chunk, offset + 20);
+        primitive.vertexBuffer = Short(chunk, offset + buffers);
+        primitive.indexBuffer = Short(chunk, offset + buffers + 2);
+        return primitive;
+    }
 } // namespace
 
 RZEnvironment RZEnvironment::Load(const PKPackage& package, const CMChunkResourceHeader& header)
 {
     if (!IsEnvironment(header))
-        throw std::runtime_error("RZEnvironment: expected an Xbox 360 environment");
+        throw std::runtime_error("RZEnvironment: expected an environment");
     const auto* resource = package.FindChunkIf([&](const CMChunk& chunk) {
         if (chunk.GetMaskedID() != GenSub_Resource || !chunk.FindChild(Env_Render))
             return false;
@@ -49,7 +67,7 @@ RZEnvironment RZEnvironment::Load(const PKPackage& package, const CMChunkResourc
     if (const auto* objects = render->FindChild(RenderOctree_Obj))
         environment.ReadObjects(*objects);
     if (const auto* instances = render->FindChild(RenderOctree_Instances))
-        if (instances->version == 6 && instances->data.size() % 140 == 0)
+        if (instances->version == (instances->isLittleEndian ? PCWorld::kInstanceVersion : 6) && instances->data.size() % 140 == 0)
             environment.instanceCount = instances->data.size() / 140;
     return environment;
 }
@@ -58,26 +76,34 @@ void RZEnvironment::ReadWorld(const CMChunk& chunk)
 {
     using namespace PKZFormat;
     const bool usesExtendedPrimitives = chunk.version == TASM2::Xbox360::kWorldPrimitiveVersion;
-    const size_t recordSize = usesExtendedPrimitives ? TASM2::Xbox360::kWorldPrimitiveSize
-                                                    : EOT::Xbox360::kWorldPrimitiveSize;
-    if ((!usesExtendedPrimitives && chunk.version != EOT::Xbox360::kWorldPrimitiveVersion) ||
+    const bool little = chunk.isLittleEndian;
+    const size_t recordSize = little                   ? PCWorld::kPrimitiveSize
+                              : usesExtendedPrimitives ? TASM2::Xbox360::kWorldPrimitiveSize
+                                                       : EOT::Xbox360::kWorldPrimitiveSize;
+    if ((little ? chunk.version != PCWorld::kPrimitiveVersion
+                : !usesExtendedPrimitives && chunk.version != EOT::Xbox360::kWorldPrimitiveVersion) ||
         chunk.data.size() % recordSize)
         throw std::runtime_error("RZEnvironment: unsupported world primitive table version/layout");
     std::unordered_map<uint64_t, size_t> groups;
     for (size_t offset = 0; offset < chunk.data.size(); offset += recordSize)
     {
-        if (!Word(chunk, offset + 28))
+        if (!Word(chunk, offset + (little ? 24 : 28)))
             continue;
         Primitive primitive;
-        primitive.material = Word(chunk, offset + 24);
-        primitive.indexCount = Word(chunk, offset + 28);
-        primitive.stride = chunk.data[offset + 32];
-        primitive.vertexCount = Short(chunk, offset + 34);
-        primitive.vertexFormat = Word(chunk, offset + 36);
-        primitive.vertexOffset = Word(chunk, offset + 40);
-        primitive.indexOffset = Word(chunk, offset + 44);
-        primitive.vertexBuffer = Word(chunk, offset + 56);
-        primitive.indexBuffer = Word(chunk, offset + 60);
+        if (little)
+            primitive = ReadPCPrimitive(chunk, offset + 24, 32);
+        else
+        {
+            primitive.material = Word(chunk, offset + 24);
+            primitive.indexCount = Word(chunk, offset + 28);
+            primitive.stride = chunk.data[offset + 32];
+            primitive.vertexCount = Short(chunk, offset + 34);
+            primitive.vertexFormat = Word(chunk, offset + 36);
+            primitive.vertexOffset = Word(chunk, offset + 40);
+            primitive.indexOffset = Word(chunk, offset + 44);
+            primitive.vertexBuffer = Word(chunk, offset + 56);
+            primitive.indexBuffer = Word(chunk, offset + 60);
+        }
         Validate(primitive);
         parts[0].primitives.push_back(primitive);
         const auto& material = materials[primitive.material];
@@ -96,11 +122,12 @@ void RZEnvironment::ReadWorld(const CMChunk& chunk)
 void RZEnvironment::ReadObjects(const CMChunk& chunk)
 {
     constexpr size_t kObjectHeaderSize = 44;
-    constexpr size_t kLodHeaderSize = 16;
+    const bool little = chunk.isLittleEndian;
+    const size_t lodHeaderSize = little ? PCWorld::kObjectLodSize : 16;
     constexpr size_t kLodCountOffset = 20;
     constexpr size_t kMeshCountOffset = 4;
-    constexpr size_t kMeshRecordSize = 44;
-    if (chunk.version != 13)
+    const size_t meshRecordSize = little ? PCWorld::kObjectMeshSize : 44;
+    if (chunk.version != (little ? PCWorld::kObjectVersion : 13))
         throw std::runtime_error("RZEnvironment: unsupported object table version " +
                                  std::to_string(chunk.version));
     size_t objectOffset = 0;
@@ -111,15 +138,15 @@ void RZEnvironment::ReadObjects(const CMChunk& chunk)
         if (remaining < kObjectHeaderSize || objectOffset > UINT32_MAX)
             throw std::runtime_error("RZEnvironment: truncated object header");
         const uint16_t lodCount = Short(chunk, objectOffset + kLodCountOffset);
-        const size_t headerSize = kObjectHeaderSize + lodCount * kLodHeaderSize;
+        const size_t headerSize = kObjectHeaderSize + lodCount * lodHeaderSize;
         if (!lodCount || headerSize > remaining)
             throw std::runtime_error("RZEnvironment: truncated object LOD headers");
         const size_t firstMeshCountOffset = objectOffset + kObjectHeaderSize + kMeshCountOffset;
         const uint16_t primaryMeshCount = Short(chunk, firstMeshCountOffset);
         size_t totalMeshCount = primaryMeshCount;
         for (uint16_t lodIndex = 1; lodIndex < lodCount; ++lodIndex)
-            totalMeshCount += Short(chunk, firstMeshCountOffset + lodIndex * kLodHeaderSize);
-        if (totalMeshCount > (remaining - headerSize) / kMeshRecordSize)
+            totalMeshCount += Short(chunk, firstMeshCountOffset + lodIndex * lodHeaderSize);
+        if (totalMeshCount > (remaining - headerSize) / meshRecordSize)
             throw std::runtime_error("RZEnvironment: truncated object meshes");
         Part part;
         part.name = "Object " + std::to_string(objectIndex++);
@@ -127,24 +154,29 @@ void RZEnvironment::ReadObjects(const CMChunk& chunk)
         part.objectOffset = static_cast<uint32_t>(objectOffset);
         for (uint16_t meshIndex = 0; meshIndex < primaryMeshCount; ++meshIndex)
         {
-            const size_t offset = objectOffset + headerSize + meshIndex * kMeshRecordSize;
+            const size_t offset = objectOffset + headerSize + meshIndex * meshRecordSize;
             Primitive primitive;
-            primitive.indexCount = Word(chunk, offset);
-            primitive.vertexCount = Short(chunk, offset + 4);
-            primitive.stride = chunk.data[offset + 6];
-            primitive.vertexFormat = Word(chunk, offset + 8);
-            primitive.vertexOffset = Word(chunk, offset + 12);
-            primitive.indexOffset = Word(chunk, offset + 16);
-            primitive.material = Word(chunk, offset + 20);
-            primitive.vertexBuffer = Word(chunk, offset + 28);
-            primitive.indexBuffer = Word(chunk, offset + 32);
+            if (little)
+                primitive = ReadPCPrimitive(chunk, offset, 24);
+            else
+            {
+                primitive.indexCount = Word(chunk, offset);
+                primitive.vertexCount = Short(chunk, offset + 4);
+                primitive.stride = chunk.data[offset + 6];
+                primitive.vertexFormat = Word(chunk, offset + 8);
+                primitive.vertexOffset = Word(chunk, offset + 12);
+                primitive.indexOffset = Word(chunk, offset + 16);
+                primitive.material = Word(chunk, offset + 20);
+                primitive.vertexBuffer = Word(chunk, offset + 28);
+                primitive.indexBuffer = Word(chunk, offset + 32);
+            }
             Validate(primitive);
             part.primitives.push_back(primitive);
         }
         if (!part.primitives.empty())
             part.name += " - " + materials[part.primitives[0].material].name;
         parts.push_back(std::move(part));
-        objectOffset += headerSize + totalMeshCount * kMeshRecordSize;
+        objectOffset += headerSize + totalMeshCount * meshRecordSize;
     }
 }
 

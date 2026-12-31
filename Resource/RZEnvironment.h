@@ -33,8 +33,8 @@ public:
     static RZEnvironment Load(const PKPackage& package, const CMChunkResourceHeader& header);
     static bool IsEnvironment(const CMChunkResourceHeader& header)
     {
-        return !header.isLittleEndian && (header.GetResourceType() == kCMResourceType_Environment ||
-                                          header.GetResourceType() == kCMResourceType_EnvironmentRender);
+        return header.GetResourceType() == kCMResourceType_EnvironmentRender ||
+               (!header.isLittleEndian && header.GetResourceType() == kCMResourceType_Environment);
     }
     RZGeometry Geometry(size_t part) const;
 

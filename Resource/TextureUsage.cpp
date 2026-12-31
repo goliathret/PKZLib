@@ -41,7 +41,7 @@ void TextureUsageIndex::Build(const PKPackage* source)
         {
             const CMChunkResourceHeader header(*rawHeader);
             const auto type = header.GetResourceType();
-            const bool isEnvironment = RZEnvironment::IsEnvironment(header);
+            const bool isEnvironment = RZEnvironment::IsEnvironment(header) && chunk.FindChild(Env_Render);
             if (type != kCMResourceType_Geometry && !isEnvironment)
                 return;
             Usage owner;
