@@ -22,6 +22,7 @@
 #include "pkztool_make.h"
 #include "pkztool_package.h"
 #include "pkztool_picture.h"
+#include "pkztool_streams.h"
 #include "../Package/PKFieldSchema.h"
 
 namespace
@@ -554,6 +555,8 @@ namespace
                      "          [--view phone|board] [--material N]\n"
                      "                                        put a PNG, JPEG, BMP or DDS on a model that shows none (TASM 360)\n"
                      "  unused-textures <file> [<other>...]   textures that no package named here uses, for picture\n"
+                     "  streams <Streams2.dat> [text]         list the streamed audio, or what has the text in its subtitles\n"
+                     "  stream <Streams2.dat> <crc> <out.wav> export one, and print its subtitles (PC)\n"
                      "  font <file> [name]                    dump the bitmap fonts' glyph tables\n"
                      "  font-atlas <file> <font> <out.png>    the font's atlas with every glyph box drawn\n"
                      "  hud <file> [name]                     dump the HUD window definitions\n"
@@ -607,6 +610,8 @@ int main(int argc, char** argv)
         if (cmd == "retexture" && rest >= 4 && rest % 2 == 0) return Retexture(argv[i], argv[i + 1], rest - 2, argv + i + 2);
         if (cmd == "picture" && rest >= 4) return pkztool::Picture(rest, argv + i, gLittleEndian);
         if (cmd == "unused-textures" && rest >= 1) return pkztool::UnusedTextures(rest, argv + i, gLittleEndian);
+        if (cmd == "streams" && rest >= 1) return pkztool::ListStreams(argv[i], rest >= 2 ? argv[i + 1] : "");
+        if (cmd == "stream" && rest == 3) return pkztool::ExportStream(argv[i], argv[i + 1], argv[i + 2]);
         if (cmd == "font" && rest >= 1) return pkztool::Font(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
         if (cmd == "font-atlas" && rest >= 3) return pkztool::FontAtlas(argv[i], argv[i + 1], argv[i + 2], gLittleEndian);
         if (cmd == "hud" && rest >= 1) return pkztool::Hud(argv[i], rest >= 2 ? argv[i + 1] : "", gLittleEndian);
