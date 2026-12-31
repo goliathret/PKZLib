@@ -831,16 +831,22 @@
       <field offset="4" name="count" type="u32"/>
       <field offset="8" name="ids" type="u32" count="@count"/>
     </struct>
+    <struct name="StreamSubtitleLine" size="12">
+      <field offset="0" name="textOffset" type="u32"/>
+      <field offset="4" name="start" type="f32"/>
+      <field offset="8" name="end" type="f32"/>
+    </struct>
     <struct name="LocalizedStreamRef" size="8">
-      <field offset="0" name="id" type="u32"/>
+      <field offset="0" name="packageId" type="u32"/>
       <field offset="4" name="offset" type="u32"/>
     </struct>
     <struct name="StreamsPackageEntry" size="32">
       <field offset="0" name="offset" type="u64"/>
-      <field offset="8" name="unk8" type="u64"/>
+      <field offset="8" name="resourceCRC" type="u32"/>
+      <field offset="12" name="unk12" type="u32"/>
       <field offset="16" name="extraHeaderSize" type="u32"/>
-      <field offset="20" name="unk20" type="u32"/>
-      <field offset="24" name="unk24" type="u32"/>
+      <field offset="20" name="waveOffset" type="u32"/>
+      <field offset="24" name="waveSize" type="u32"/>
       <field offset="28" name="unk28" type="u32"/>
     </struct>
     <struct name="ParamBlockName" size="68">
@@ -1902,9 +1908,10 @@
       <field offset="0" name="id" type="u32"/>
       <field offset="4" name="unk4" type="u32"/>
       <field offset="8" name="dataSize" type="u32"/>
-      <field offset="12" name="unk12" type="u32"/>
+      <field offset="12" name="dataSize2" type="u32"/>
       <field offset="16" name="unk16" type="u32"/>
-      <field offset="20" name="data" type="bytes" size="@dataSize"/>
+      <field offset="20" name="languages" struct="SubtitleLanguage" count="6"/>
+      <field offset="68" name="data" type="bytes"/>
     </chunk>
     <chunk id="0x1200" name="WwiseStreamsWaveData" version="1">
       <field offset="0" name="data" type="bytes"/>
