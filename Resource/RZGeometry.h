@@ -648,7 +648,7 @@ private:
                 else
                     throw std::runtime_error("RZGeometry: unsupported UV vertex format");
                 if (!std::isfinite(u) || !std::isfinite(t))
-                    throw std::runtime_error("RZGeometry: non-finite UV");
+                    u = t = 0.0f;
             }
             mesh.texcoords.insert(mesh.texcoords.end(), { u, t });
 
@@ -672,7 +672,10 @@ private:
                 else
                     throw std::runtime_error("RZGeometry: unsupported normal vertex format");
                 if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nz))
-                    throw std::runtime_error("RZGeometry: non-finite normal");
+                {
+                    nx = nz = 0.0f;
+                    ny = 1.0f;
+                }
             }
             mesh.normals.insert(mesh.normals.end(), { nx, ny, nz });
         }
