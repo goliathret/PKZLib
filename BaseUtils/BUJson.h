@@ -237,13 +237,27 @@ private:
                 return BUJson(false);
             if (Word("null"))
                 return BUJson();
+            return BUJson(Number());
+        }
+        double Number()
+        {
             double value = 0;
-            const char* const end = source.data() + source.size();
-            const auto result = std::from_chars(source.data() + at, end, value);
-            if (result.ec != std::errc() || !std::isfinite(value))
+#ifdef __cpp_lib_to_chars
+            const auto result = std::from_chars(source.data() + at, source.data() + source.size(), value);
+            const bool isValid = result.ec == std::errc();
+            const size_t end = static_cast<size_t>(result.ptr - source.data());
+#else
+            // The library of macOS reads only integers with from_chars
+            const std::string text = source.substr(at, source.find_first_not_of("+-.0123456789eE", at) - at);
+            char* stop = nullptr;
+            value = std::strtod(text.c_str(), &stop);
+            const bool isValid = stop != text.c_str() && text[0] != '+';
+            const size_t end = at + static_cast<size_t>(stop - text.c_str());
+#endif
+            if (!isValid || !std::isfinite(value))
                 Fail("a wrong value");
-            at = static_cast<size_t>(result.ptr - source.data());
-            return BUJson(value);
+            at = end;
+            return value;
         }
     };
 
