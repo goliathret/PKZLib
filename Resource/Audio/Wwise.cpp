@@ -111,12 +111,14 @@ void RZAudioSample::ReadPCWwiseData(const PKPackage& package, const CMChunk& chu
 
 RZAudioSample RZAudioSample::FromStream(const RZAudioStreams& streams, const RZAudioStreams::Entry& entry)
 {
-    if (!streams.IsLittleEndian())
-        throw std::runtime_error("RZAudioSample: only PC streams can be read without their package");
     RZAudioSample sample;
+    if (!streams.IsLittleEndian())
+        sample = FromChunk({}, CMChunk::Leaf(WwiseMediaData, 1, streams.ReadWave(entry)));
     char name[16];
     std::snprintf(name, sizeof(name), "%08X", entry.crc);
     sample.name = name;
+    if (!streams.IsLittleEndian())
+        return sample;
     sample.data = streams.ReadWave(entry);
     sample.executableHint = streams.File();
     sample.ReadPCWave();
@@ -154,8 +156,9 @@ void RZAudioSample::ReadPCWave()
     }
     if (!format.channels || format.channels > 8 || !format.samplesPerSec || !payloadSize)
         throw std::runtime_error("RZAudioSample: invalid PC Wwise wave");
-    if (IsVorbis())
+    if (format.formatTag == RZWwiseVorbis::kFormatTag)
     {
+        isVorbis = true;
         data = std::move(wave.data);
         return;
     }

@@ -123,6 +123,8 @@ public:
             sample.ReadWwiseData(package, chunk, 0, chunk.data.size());
         else
             throw std::runtime_error("RZAudioSample: not an audio sample chunk");
+        if (!sample.IsPC() && sample.format.formatTag == RZWwiseVorbis::kFormatTag)
+            throw std::runtime_error("RZAudioSample: Wwise Vorbis of the Xbox 360 is not supported");
         if ((!sample.IsPC() && !sample.format.IsValid()) || sample.data.empty())
             throw std::runtime_error("RZAudioSample: not a valid XMA2 sample");
         return sample;
@@ -178,13 +180,14 @@ public:
         return out;
     }
 
-    bool IsVorbis() const { return format.formatTag == RZWwiseVorbis::kFormatTag; }
+    bool IsVorbis() const { return isVorbis; }
     bool IsPC() const { return IsVorbis() || !pcWaveFormat.empty(); }
     static RZAudioSample FromStream(const RZAudioStreams& streams, const RZAudioStreams::Entry& entry);
 
 private:
     std::vector<uint8_t> pcWaveFormat;
     std::filesystem::path executableHint;
+    bool isVorbis = false;
     void SetPCMFormat();
     void ReadPCWave();
     void ReadPCWwiseData(const PKPackage& package, const CMChunk& chunk, size_t offset);
