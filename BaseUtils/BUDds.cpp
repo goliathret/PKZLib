@@ -1,4 +1,5 @@
 #include "BUDds.h"
+#include "BUHalf.h"
 #include "../Graphics/XenosTexture.h"
 #include <algorithm>
 #include <stdexcept>
@@ -108,6 +109,8 @@ namespace BUDds
                     throw std::runtime_error("BUDds: unsupported compression format");
                 return;
             }
+            if (image.halfFloat)
+                return;
             if (image.bitCount != 8 && image.bitCount != 16 && image.bitCount != 24 && image.bitCount != 32)
                 throw std::runtime_error("BUDds: unsupported pixel size");
             ValidateMasks(image);
@@ -192,6 +195,15 @@ namespace BUDds
                 return kHeaderSize + kDx10HeaderSize;
             }
 
+            if (image.fourCC == kA16B16G16R16F)
+            {
+                image.fourCC = 0;
+                image.halfFloat = true;
+                image.bitCount = 64;
+                image.redMask = image.greenMask = image.blueMask = image.alphaMask = 0;
+                return kHeaderSize;
+            }
+
             if (!image.fourCC)
             {
                 if (!(pixelFlags & (kRgb | kAlphaOnly | kLuminance)))
@@ -209,7 +221,7 @@ namespace BUDds
                 throw std::runtime_error("BUDds: invalid mip count");
 
             const size_t topRow = RowBytes(image, image.width);
-            const bool hasPitch = !image.fourCC && (ReadU32LE(bytes + 8) & kPitch);
+            const bool hasPitch = !image.fourCC && !image.halfFloat && (ReadU32LE(bytes + 8) & kPitch);
             const size_t topPitch = hasPitch ? ReadU32LE(bytes + 20) : topRow;
             if (topPitch < topRow)
                 throw std::runtime_error("BUDds: row pitch is shorter than the image");
@@ -259,7 +271,7 @@ namespace BUDds
             {
                 flags |= kPitch;
                 const bool hasRgb = image.redMask || image.greenMask || image.blueMask;
-                pixelFlags = image.luminance ? kLuminance : hasRgb ? kRgb : kAlphaOnly;
+                pixelFlags = image.halfFloat ? kFourCC : image.luminance ? kLuminance : hasRgb ? kRgb : kAlphaOnly;
                 if (hasRgb && image.alphaMask)
                     pixelFlags |= kAlphaPixels;
             }
@@ -287,8 +299,8 @@ namespace BUDds
             WriteU32(file, 28, uint32_t(image.Mips()));
             WriteU32(file, 76, 32);
             WriteU32(file, 80, pixelFlags);
-            WriteU32(file, 84, image.fourCC);
-            WriteU32(file, 88, image.fourCC ? 0 : image.bitCount);
+            WriteU32(file, 84, image.halfFloat ? kA16B16G16R16F : image.fourCC);
+            WriteU32(file, 88, image.fourCC || image.halfFloat ? 0 : image.bitCount);
             if (!image.fourCC)
             {
                 WriteU32(file, 92, image.redMask);
@@ -346,6 +358,15 @@ namespace BUDds
                 throw std::runtime_error("BUDds: wrong pixel count");
 
             std::vector<uint8_t> rgba(pixels * 4);
+            if (image.halfFloat)
+            {
+                for (size_t i = 0; i < rgba.size(); ++i)
+                {
+                    const float value = BUHalfToFloat(uint16_t(level.data[i * 2] | level.data[i * 2 + 1] << 8));
+                    rgba[i] = value > 0 ? uint8_t(std::min(value, 1.f) * 255 + .5f) : 0;
+                }
+                return rgba;
+            }
             const bool alphaOnly = !image.redMask && !image.greenMask && !image.blueMask;
             for (size_t i = 0; i < pixels; ++i)
             {
@@ -467,6 +488,16 @@ namespace BUDds
         const size_t pixels = size_t(width) * height * depth;
         const size_t bytes = format.bitCount / 8;
         std::vector<uint8_t> result(pixels * bytes);
+        if (format.halfFloat)
+        {
+            for (size_t i = 0; i < pixels * 4; ++i)
+            {
+                const uint16_t half = BUUnitToHalf(rgba[i] / 255.f);
+                result[i * 2] = uint8_t(half);
+                result[i * 2 + 1] = uint8_t(half >> 8);
+            }
+            return result;
+        }
         for (size_t i = 0; i < pixels; ++i)
         {
             const uint32_t pixel =

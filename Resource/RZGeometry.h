@@ -10,6 +10,7 @@
 
 #include "../BaseUtils/BUAABB.h"
 #include "../BaseUtils/BUCRC.h"
+#include "../BaseUtils/BUHalf.h"
 #include "../Formats/ChunkLayouts.h"
 #include "../Formats/SD/PC.h"
 #include "../Geo/MaterialInfo.h"
@@ -641,8 +642,8 @@ private:
                 }
                 else if (uvFormat == VertexElement::kFormat_16_16_FLOAT)
                 {
-                    u = HalfFloat(readU16(uv));
-                    t = HalfFloat(readU16(uv + 2));
+                    u = BUHalfToFloat(readU16(uv));
+                    t = BUHalfToFloat(readU16(uv + 2));
                 }
                 else
                     throw std::runtime_error("RZGeometry: unsupported UV vertex format");
@@ -688,18 +689,6 @@ private:
         constexpr float kLimit = 1.0e5f;
         return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::fabs(x) < kLimit && std::fabs(y) < kLimit &&
                std::fabs(z) < kLimit;
-    }
-
-    static float HalfFloat(uint16_t value)
-    {
-        const int exponent = (value >> 10) & 31;
-        const float mantissa = float(value & 1023);
-        const float sign = (value & 0x8000) ? -1.f : 1.f;
-        if (exponent == 0)
-            return sign * std::ldexp(mantissa, -24);
-        if (exponent == 31)
-            return mantissa ? std::numeric_limits<float>::quiet_NaN() : sign * std::numeric_limits<float>::infinity();
-        return sign * std::ldexp(mantissa + 1024, exponent - 25);
     }
 
     static std::vector<uint32_t> DecodeIndices(const CMChunk& indexList, const MeshDescriptor& descriptor)

@@ -27,6 +27,7 @@ namespace BUDds
         bool volume = false;
         bool cubemap = false;
         bool luminance = false;
+        bool halfFloat = false;
         size_t Faces() const { return cubemap ? 6 : 1; }
         size_t Mips() const { return levels.size() / Faces(); }
         uint32_t bitCount = 32;
@@ -51,6 +52,7 @@ namespace BUDds
     inline constexpr uint32_t kDXT1 = FourCC('D', 'X', 'T', '1');
     inline constexpr uint32_t kDXT3 = FourCC('D', 'X', 'T', '3');
     inline constexpr uint32_t kDXT5 = FourCC('D', 'X', 'T', '5');
+    inline constexpr uint32_t kA16B16G16R16F = 113;
     inline constexpr uint32_t kDX10 = FourCC('D', 'X', '1', '0');
 
     uint32_t FourCCFromDxgi(uint32_t dxgi);
