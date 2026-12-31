@@ -74,6 +74,9 @@ add_library(pkzlib_resources STATIC
     Resource/Audio/PC.cpp
     Resource/Audio/Streams.cpp
     Resource/Audio/Wwise.cpp
+    Resource/Audio/WwiseCodebooks.cpp
+    Resource/Audio/WwiseVorbis.cpp
+    "${PKZLIB_TEXTURES}/stb/stb_vorbis.c"
     Geo/MaterialInfo.cpp
     Resource/RZEffects.cpp
     Resource/RZEnvironment.cpp
