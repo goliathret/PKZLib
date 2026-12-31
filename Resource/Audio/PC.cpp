@@ -13,21 +13,35 @@ namespace
         9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
     constexpr int kIndex[] = {-1, -1, -1, -1, 2, 4, 6, 8};
 
-    struct AdpcmState
-    {
-        int sample = 0, index = 0;
-        int16_t Decode(uint8_t nibble)
-        {
-            const int step = kStep[index];
-            int delta = step >> 3;
-            if (nibble & 1) delta += step >> 2;
-            if (nibble & 2) delta += step >> 1;
-            if (nibble & 4) delta += step;
-            sample = std::clamp(sample + ((nibble & 8) ? -delta : delta), -32768, 32767);
-            index = std::clamp(index + kIndex[nibble & 7], 0, 88);
-            return int16_t(sample);
-        }
-    };
+}
+
+int16_t RZAdpcmState::Decode(uint8_t nibble)
+{
+    const int step = kStep[index];
+    int delta = step >> 3;
+    if (nibble & 1) delta += step >> 2;
+    if (nibble & 2) delta += step >> 1;
+    if (nibble & 4) delta += step;
+    sample = std::clamp(sample + ((nibble & 8) ? -delta : delta), -32768, 32767);
+    index = std::clamp(index + kIndex[nibble & 7], 0, 88);
+    return int16_t(sample);
+}
+
+void RZAudioSample::SetPCMFormat()
+{
+    format.formatTag = 1;
+    format.bitsPerSample = 16;
+    format.blockAlign = format.channels * 2;
+    format.avgBytesPerSec = format.samplesPerSec * format.blockAlign;
+    CMChunk wave;
+    wave.isLittleEndian = true;
+    wave.Append<uint16_t>(1);
+    wave.Append(format.channels);
+    wave.Append(format.samplesPerSec);
+    wave.Append(format.avgBytesPerSec);
+    wave.Append(format.blockAlign);
+    wave.Append(format.bitsPerSample);
+    pcWaveFormat = std::move(wave.data);
 }
 
 void RZAudioSample::ReadPCSampleData(const CMChunk& chunk)
@@ -55,7 +69,7 @@ void RZAudioSample::ReadPCSampleData(const CMChunk& chunk)
             uint64_t(frames) * format.channels > uint64_t(dataSize) * 2)
             throw std::runtime_error("RZAudioSample: invalid PC ADPCM dimensions");
         AssignData(chunk, 72 + size_t(seekSize), dataSize);
-        std::array<AdpcmState, 2> state;
+        std::array<RZAdpcmState, 2> state;
         for (size_t ch = 0; ch < format.channels; ++ch)
         {
             at = 68 + ch * 2;
@@ -70,19 +84,7 @@ void RZAudioSample::ReadPCSampleData(const CMChunk& chunk)
             pcm[i * 2 + 1] = uint8_t(sample >> 8);
         }
         data = std::move(pcm);
-        format.formatTag = 1;
-        format.bitsPerSample = 16;
-        format.blockAlign = format.channels * 2;
-        format.avgBytesPerSec = format.samplesPerSec * format.blockAlign;
-        CMChunk wave;
-        wave.isLittleEndian = true;
-        wave.Append<uint16_t>(1);
-        wave.Append(format.channels);
-        wave.Append(format.samplesPerSec);
-        wave.Append(format.avgBytesPerSec);
-        wave.Append(format.blockAlign);
-        wave.Append(format.bitsPerSample);
-        pcWaveFormat = std::move(wave.data);
+        SetPCMFormat();
     }
     else if (format.formatTag == 1 || format.formatTag == 0xFFFE)
     {
@@ -98,6 +100,13 @@ void RZAudioSample::ReadPCSampleData(const CMChunk& chunk)
 
 std::vector<uint8_t> RZAudioSample::BuildPCWave() const
 {
+    if (IsVorbis())
+    {
+        RZAudioSample decoded = *this;
+        decoded.data = RZWwiseVorbis::DecodePCM16(data, *RZWwiseCodebooks::Find(executableHint));
+        decoded.SetPCMFormat();
+        return decoded.BuildPCWave();
+    }
     CMChunk wave;
     wave.isLittleEndian = true;
     wave.AppendBytes("RIFF", 4);
