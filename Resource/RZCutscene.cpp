@@ -16,9 +16,9 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
     const auto* body = resource.FindChild(CutScene);
     const auto* header = body ? body->FindChild(CutScene_Header) : nullptr;
     const auto* actorData = body ? body->FindChild(CutScene_Data) : nullptr;
-    if (!rawHeader || !header || !actorData || !resource.HasWideLength() || resource.isLittleEndian ||
+    if (!rawHeader || !header || !actorData || !(resource.isLittleEndian || resource.HasWideLength()) ||
         header->version != CutsceneLayout::kHeaderVersion || actorData->version != CutsceneLayout::kActorsVersion)
-        throw std::runtime_error("Unsupported Xbox 360 cutscene layout.");
+        throw std::runtime_error("Unsupported cutscene layout.");
 
     const CMChunkResourceHeader resourceHeader(*rawHeader);
     const auto* post = package.FindRootAtOffset(resourceHeader.GetDataOffset());
@@ -28,9 +28,10 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
         !CMChunkResourceHeader(*postHeader).IsSameResource(resourceHeader))
         throw std::runtime_error("Cutscene post-load data is missing or incompatible.");
 
+    const bool little = resource.isLittleEndian;
     RZCutscene scene;
     scene.name = resourceHeader.GetName();
-    Reader info(header->data, false);
+    Reader info(header->data, little);
     scene.duration = info.F32();
     const uint32_t actorCount = info.U32();
     info.Skip(4);
@@ -47,7 +48,7 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
     for (uint32_t i = 0; i < eventCount; ++i)
         scene.events.push_back({info.U32(), info.U32(), info.F32(), {info.U32(), info.U32(), info.U32()}});
 
-    Reader actors(actorData->data, false);
+    Reader actors(actorData->data, little);
     std::vector<ResourceReference> animations;
     animations.reserve(actorCount);
     scene.actors.reserve(actorCount);
@@ -62,7 +63,7 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
             scene.actors[i].animation = RZHAnim::Load(*found->second.package, *found->second.chunk,
                                                       RZHAnim::LoadMode::Cutscene);
 
-    Reader streams(streamTable->data, false);
+    Reader streams(streamTable->data, little);
     const uint32_t streamCount = streams.U32();
     if (streamCount != (streams.limit - streams.at) / CutsceneLayout::kStreamEntrySize ||
         (streams.limit - streams.at) % CutsceneLayout::kStreamEntrySize)
@@ -83,16 +84,16 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
             if (key == post->children.end() || key->GetMaskedID() != HAnim_Resource || key->version != 3)
                 throw std::runtime_error("Cutscene animation stream is missing an actor slice.");
             if (actor.animation)
-                actor.animation->AppendKeyframes(*key, false, .05f);
+                actor.animation->AppendKeyframes(*key, little, RZHAnim::ByteRange(resourceHeader, little));
             ++key;
         }
     }
 
     for (const CMChunk* block : post->FindChildren(CutScene_Audio))
         for (const CMChunk* sample : block->FindChildren(CutScene_Audio_SampleData))
-            if (RZAudioSample::IsSampleChunk(*sample))
+            if (RZAudioSample::IsSampleChunk(*sample) && !RZAudioSample::ContinuesTrack(*sample))
             {
-                Reader audio(sample->data, false);
+                Reader audio(sample->data, little);
                 scene.audio.push_back({sample, audio.U32(), audio.U32(), audio.F32()});
             }
     return scene;
@@ -100,10 +101,10 @@ RZCutscene RZCutscene::Load(const PKPackage& package, const CMChunk& resource,
 
 bool RZCameraTrack::Matches(const CMChunk& chunk)
 {
-    if (chunk.GetMaskedID() != BinaryData_Data || chunk.version != 2 || chunk.isLittleEndian ||
-        !chunk.HasWideLength() || chunk.data.size() < 40)
+    if (chunk.GetMaskedID() != BinaryData_Data || chunk.version != 2 ||
+        !(chunk.isLittleEndian || chunk.HasWideLength()) || chunk.data.size() < 40)
         return false;
-    Reader reader(chunk.data, false);
+    Reader reader(chunk.data, chunk.isLittleEndian);
     if (reader.U32() != CameraTrackLayout::kVersion)
         return false;
     reader.Skip(12);
@@ -114,8 +115,8 @@ bool RZCameraTrack::Matches(const CMChunk& chunk)
 RZCameraTrack RZCameraTrack::Load(const CMChunk& chunk)
 {
     if (!Matches(chunk))
-        throw std::runtime_error("Unsupported Xbox 360 camera track layout.");
-    Reader reader(chunk.data, false);
+        throw std::runtime_error("Unsupported camera track layout.");
+    Reader reader(chunk.data, chunk.isLittleEndian);
     reader.Skip(4);
     const size_t frameCount = reader.U32();
     RZCameraTrack track;
