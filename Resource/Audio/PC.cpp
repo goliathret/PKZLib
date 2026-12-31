@@ -104,6 +104,7 @@ std::vector<uint8_t> RZAudioSample::BuildPCWave() const
     {
         RZAudioSample decoded = *this;
         decoded.data = RZWwiseVorbis::DecodePCM16(data, *RZWwiseCodebooks::Find(executableHint));
+        decoded.isVorbis = false;
         decoded.SetPCMFormat();
         return decoded.BuildPCWave();
     }

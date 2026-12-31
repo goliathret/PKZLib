@@ -556,7 +556,7 @@ namespace
                      "                                        put a PNG, JPEG, BMP or DDS on a model that shows none (TASM 360)\n"
                      "  unused-textures <file> [<other>...]   textures that no package named here uses, for picture\n"
                      "  streams <Streams2.dat> [text]         list the streamed audio, or what has the text in its subtitles\n"
-                     "  stream <Streams2.dat> <crc> <out.wav> export one, and print its subtitles (PC)\n"
+                     "  stream <Streams2.dat> <crc> <out.wav> export one, and print its subtitles\n"
                      "  font <file> [name]                    dump the bitmap fonts' glyph tables\n"
                      "  font-atlas <file> <font> <out.png>    the font's atlas with every glyph box drawn\n"
                      "  hud <file> [name]                     dump the HUD window definitions\n"
