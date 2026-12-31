@@ -5,7 +5,7 @@ namespace
 
     bool SameFormat(const BUDds::Image& a, const BUDds::Image& b)
     {
-        return a.fourCC == b.fourCC && a.luminance == b.luminance &&
+        return a.fourCC == b.fourCC && a.luminance == b.luminance && a.halfFloat == b.halfFloat &&
                (a.fourCC ||
                 (a.bitCount == b.bitCount && a.redMask == b.redMask && a.greenMask == b.greenMask &&
                  a.blueMask == b.blueMask && a.alphaMask == b.alphaMask));
@@ -27,7 +27,7 @@ RZTexture::Descriptor RZTexture::Descriptor::ParsePC(const CMChunk& textureData)
     descriptor.height = image.height;
     descriptor.depth = image.volume ? image.depth : 0;
     descriptor.mipLevels = uint32_t(image.Mips());
-    descriptor.d3dFormat = image.fourCC;
+    descriptor.d3dFormat = image.halfFloat ? BUDds::kA16B16G16R16F : image.fourCC;
     size_t offset = 4;
     for (auto& scale : descriptor.lightmapScale)
         scale = textureData.Read<float>(offset);
